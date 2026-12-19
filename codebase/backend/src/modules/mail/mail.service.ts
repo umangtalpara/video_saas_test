@@ -9,16 +9,29 @@ export class MailService {
 
   constructor(private readonly configService: ConfigService) {
     const host = this.configService.get<string>('SMTP_HOST', 'localhost');
-    const port = this.configService.get<number>('SMTP_PORT', 1025);
+    const port = Number(this.configService.get<number>('SMTP_PORT', 1025));
     const user = this.configService.get<string>('SMTP_USER', '');
     const pass = this.configService.get<string>('SMTP_PASS', '');
+    const smtpSecureRaw = this.configService.get<string>('SMTP_SECURE');
+    const secure =
+      smtpSecureRaw !== undefined && smtpSecureRaw !== ''
+        ? String(smtpSecureRaw).toLowerCase() === 'true'
+        : port === 465;
 
     this.transporter = nodemailer.createTransport({
       host,
       port,
-      secure: port === 465,
+      secure,
       auth: user ? { user, pass } : undefined,
     });
+  }
+
+  private getFromAddress(): string {
+    return (
+      this.configService.get<string>('MAIL_FROM') ||
+      this.configService.get<string>('SMTP_FROM') ||
+      'no-reply@videoforge.ai'
+    );
   }
 
   public async sendVerificationEmail(
@@ -26,10 +39,7 @@ export class MailService {
     name: string,
     token: string,
   ): Promise<boolean> {
-    const from = this.configService.get<string>(
-      'MAIL_FROM',
-      'no-reply@videoforge.ai',
-    );
+    const from = this.getFromAddress();
     const appUrl = this.configService.get<string>(
       'FRONTEND_URL',
       'http://localhost:3000',
@@ -66,10 +76,7 @@ export class MailService {
     name: string,
     token: string,
   ): Promise<boolean> {
-    const from = this.configService.get<string>(
-      'MAIL_FROM',
-      'no-reply@videoforge.ai',
-    );
+    const from = this.getFromAddress();
     const appUrl = this.configService.get<string>(
       'FRONTEND_URL',
       'http://localhost:3000',
