@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { fetchProviders, fetchProviderModels } from '../../lib/api/providers';
 import { Provider, ProviderModel } from '../../types/providers';
 import { ProviderCard } from '../../components/providers/provider-card';
@@ -104,6 +105,12 @@ export default function ProvidersPage(): React.JSX.Element {
             Explore AI video generation engines, supported aspect ratios, model limits, and billing tiers.
           </p>
         </div>
+        <Link
+          href="/dashboard"
+          className="inline-flex w-fit items-center rounded-lg border border-neutral-300 px-3.5 py-2 text-xs font-medium text-neutral-700 transition hover:bg-neutral-100 dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-800"
+        >
+          ← Back to Dashboard
+        </Link>
       </div>
 
       <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">

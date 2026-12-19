@@ -103,6 +103,32 @@ describe('ProjectsScriptService', () => {
         service.generateScript('unknown-id', userId, {}),
       ).rejects.toThrow(NotFoundException);
     });
+
+    it('matches short and custom target durations exactly (8s, 12s, 15s)', async () => {
+      repository.findByIdAndUser.mockResolvedValueOnce({
+        ...mockProject,
+        targetDurationSeconds: 8,
+      } as VideoProjectDocument);
+      const res8 = await service.generateScript(projectId, userId, {});
+      expect(res8.scenesCount).toBe(1);
+      expect(res8.totalDurationSeconds).toBe(8);
+
+      repository.findByIdAndUser.mockResolvedValueOnce({
+        ...mockProject,
+        targetDurationSeconds: 12,
+      } as VideoProjectDocument);
+      const res12 = await service.generateScript(projectId, userId, {});
+      expect(res12.scenesCount).toBe(3);
+      expect(res12.totalDurationSeconds).toBe(12);
+
+      repository.findByIdAndUser.mockResolvedValueOnce({
+        ...mockProject,
+        targetDurationSeconds: 15,
+      } as VideoProjectDocument);
+      const res15 = await service.generateScript(projectId, userId, {});
+      expect(res15.scenesCount).toBe(3);
+      expect(res15.totalDurationSeconds).toBe(15);
+    });
   });
 
   describe('updateScript', () => {

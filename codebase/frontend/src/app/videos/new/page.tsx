@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createProject, generateProjectScript } from '../../../lib/api/projects';
 import { fetchProviders, fetchProviderModels } from '../../../lib/api/providers';
@@ -17,6 +18,15 @@ const STYLES = [
   { id: 'cyberpunk', label: 'Cyberpunk Neon', desc: 'Holograms, dark rainy streets and glowing neon signs' },
 ];
 
+const DURATION_PRESETS = [5, 8, 15, 30, 60, 90, 120];
+const MIN_DURATION_SEC = 3;
+const MAX_DURATION_SEC = 300;
+
+function estimateSceneCount(seconds: number): number {
+  const safe = Math.max(MIN_DURATION_SEC, Math.round(seconds || 0));
+  return safe <= 10 ? 1 : Math.ceil(safe / 5);
+}
+
 export default function VideoCreationWizardPage(): React.JSX.Element {
   const router = useRouter();
 
@@ -29,17 +39,28 @@ export default function VideoCreationWizardPage(): React.JSX.Element {
   const [title, setTitle] = useState('');
   const [prompt, setPrompt] = useState('');
   const [style, setStyle] = useState('cinematic');
-  const [targetDuration, setTargetDuration] = useState<number>(30);
+  const [targetDuration, setTargetDuration] = useState<number>(15);
+  const [isCustomDuration, setIsCustomDuration] = useState<boolean>(false);
+  const [customDurationInput, setCustomDurationInput] = useState<string>('15');
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>('9:16');
   const [language, setLanguage] = useState('en');
 
   // Providers & Connections
   const [providers, setProviders] = useState<Provider[]>([]);
   const [connections, setConnections] = useState<ProviderConnection[]>([]);
-  const [selectedProviderId, setSelectedProviderId] = useState<string>('runway');
+  const [selectedProviderId, setSelectedProviderId] = useState<string>('');
   const [selectedConnectionId, setSelectedConnectionId] = useState<string>('');
   const [availableModels, setAvailableModels] = useState<ProviderModel[]>([]);
-  const [selectedModelId, setSelectedModelId] = useState<string>('gen-3-alpha-turbo');
+  const [selectedModelId, setSelectedModelId] = useState<string>('');
+
+  const enabledConnections = connections.filter((c) => c.isEnabled);
+  const connectedProviderIds = new Set(enabledConnections.map((c) => c.providerId));
+  const integratedProviders = providers.filter((p) =>
+    connectedProviderIds.has(p.providerId),
+  );
+  const providerConnections = enabledConnections.filter(
+    (c) => c.providerId === selectedProviderId,
+  );
 
   useEffect(() => {
     async function loadEngines() {
@@ -49,17 +70,30 @@ export default function VideoCreationWizardPage(): React.JSX.Element {
           fetchProviders(),
           fetchProviderConnections(),
         ]);
+        const activeConns = connList.filter((c) => c.isEnabled);
+        const activeIds = new Set(activeConns.map((c) => c.providerId));
+        const connectedOnly = provList.filter((p) => activeIds.has(p.providerId));
+
         setProviders(provList);
         setConnections(connList);
 
-        if (provList.length > 0) {
-          const firstProv = provList[0]!;
+        if (connectedOnly.length > 0) {
+          const firstProv = connectedOnly[0]!;
           setSelectedProviderId(firstProv.providerId);
+          const firstConn = activeConns.find(
+            (c) => c.providerId === firstProv.providerId,
+          );
+          setSelectedConnectionId(firstConn?.id || '');
           const models = await fetchProviderModels(firstProv.providerId);
           setAvailableModels(models);
           if (models.length > 0 && models[0]) {
             setSelectedModelId(models[0].modelId);
           }
+        } else {
+          setSelectedProviderId('');
+          setSelectedConnectionId('');
+          setAvailableModels([]);
+          setSelectedModelId('');
         }
       } catch (err: unknown) {
         setError(
@@ -75,18 +109,25 @@ export default function VideoCreationWizardPage(): React.JSX.Element {
 
   const handleProviderChange = async (providerId: string) => {
     setSelectedProviderId(providerId);
+    const firstConn = enabledConnections.find((c) => c.providerId === providerId);
+    setSelectedConnectionId(firstConn?.id || '');
     try {
       const models = await fetchProviderModels(providerId);
       setAvailableModels(models);
       if (models.length > 0 && models[0]) {
         setSelectedModelId(models[0].modelId);
+      } else {
+        setSelectedModelId('');
       }
     } catch {
       setAvailableModels([]);
+      setSelectedModelId('');
     }
   };
 
-  const selectedProvider = providers.find((p) => p.providerId === selectedProviderId);
+  const selectedProvider = integratedProviders.find(
+    (p) => p.providerId === selectedProviderId,
+  );
   const isPaidOrUnknown =
     selectedProvider?.billingClassification === 'paid' ||
     selectedProvider?.billingClassification === 'unknown';
@@ -95,6 +136,12 @@ export default function VideoCreationWizardPage(): React.JSX.Element {
     if (!prompt.trim()) {
       setError('Please provide a prompt for your video idea');
       setStep(1);
+      return;
+    }
+
+    if (!selectedProviderId || !selectedConnectionId) {
+      setError('Please connect and select a provider API key first');
+      setStep(3);
       return;
     }
 
@@ -139,12 +186,22 @@ export default function VideoCreationWizardPage(): React.JSX.Element {
     <div className="container mx-auto max-w-3xl px-4 py-8">
       {/* Stepper Header */}
       <div className="mb-8">
-        <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">
-          Create New AI Video
-        </h1>
-        <p className="mt-1 text-xs text-neutral-500">
-          Step {step} of 4: {step === 1 ? 'Concept & Style' : step === 2 ? 'Format & Length' : step === 3 ? 'AI Engine & Key' : 'Review & Generate Script'}
-        </p>
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">
+              Create New AI Video
+            </h1>
+            <p className="mt-1 text-xs text-neutral-500">
+              Step {step} of 4: {step === 1 ? 'Concept & Style' : step === 2 ? 'Format & Length' : step === 3 ? 'AI Engine & Key' : 'Review & Generate Script'}
+            </p>
+          </div>
+          <Link
+            href="/dashboard"
+            className="inline-flex w-fit items-center rounded-lg border border-neutral-300 px-3.5 py-2 text-xs font-medium text-neutral-700 transition hover:bg-neutral-100 dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-800"
+          >
+            ← Back to Dashboard
+          </Link>
+        </div>
 
         <div className="mt-4 flex items-center justify-between gap-2">
           {[1, 2, 3, 4].map((s) => (
@@ -229,25 +286,87 @@ export default function VideoCreationWizardPage(): React.JSX.Element {
             <label className="block text-xs font-semibold text-neutral-800 dark:text-neutral-200">
               Target Duration
             </label>
-            <div className="mt-2 grid grid-cols-4 gap-3">
-              {[30, 60, 90, 120].map((dur) => (
-                <button
-                  key={dur}
-                  type="button"
-                  onClick={() => setTargetDuration(dur)}
-                  className={`rounded-xl border py-3 text-center transition ${
-                    targetDuration === dur
-                      ? 'border-primary bg-primary/5 font-semibold text-primary dark:bg-primary/10'
-                      : 'border-neutral-200 text-neutral-700 hover:border-neutral-300 dark:border-neutral-800 dark:text-neutral-300'
-                  }`}
-                >
-                  <span className="text-base">{dur}s</span>
-                  <span className="block text-[10px] text-neutral-500">
-                    {dur / 5} scenes
-                  </span>
-                </button>
-              ))}
+            <div className="mt-2 grid grid-cols-4 gap-3 sm:grid-cols-4">
+              {DURATION_PRESETS.map((dur) => {
+                const count = estimateSceneCount(dur);
+                const active = !isCustomDuration && targetDuration === dur;
+                return (
+                  <button
+                    key={dur}
+                    type="button"
+                    onClick={() => {
+                      setIsCustomDuration(false);
+                      setTargetDuration(dur);
+                      setCustomDurationInput(String(dur));
+                      setError(null);
+                    }}
+                    className={`rounded-xl border py-3 text-center transition ${
+                      active
+                        ? 'border-primary bg-primary/5 font-semibold text-primary dark:bg-primary/10'
+                        : 'border-neutral-200 text-neutral-700 hover:border-neutral-300 dark:border-neutral-800 dark:text-neutral-300'
+                    }`}
+                  >
+                    <span className="text-base">{dur}s</span>
+                    <span className="block text-[10px] text-neutral-500">
+                      {count} {count === 1 ? 'scene' : 'scenes'}
+                    </span>
+                  </button>
+                );
+              })}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setIsCustomDuration(true);
+                  setCustomDurationInput(String(targetDuration));
+                  setError(null);
+                }}
+                className={`rounded-xl border py-3 text-center transition ${
+                  isCustomDuration
+                    ? 'border-primary bg-primary/5 font-semibold text-primary dark:bg-primary/10'
+                    : 'border-neutral-200 text-neutral-700 hover:border-neutral-300 dark:border-neutral-800 dark:text-neutral-300'
+                }`}
+              >
+                <span className="text-base">Custom</span>
+                <span className="block text-[10px] text-neutral-500">
+                  {MIN_DURATION_SEC}s–{MAX_DURATION_SEC}s
+                </span>
+              </button>
             </div>
+
+            {isCustomDuration && (
+              <div className="mt-3 rounded-xl border border-neutral-200 bg-neutral-50 p-3 dark:border-neutral-800 dark:bg-neutral-900/60">
+                <label
+                  htmlFor="customDurationSeconds"
+                  className="block text-[11px] font-medium text-neutral-700 dark:text-neutral-300"
+                >
+                  Custom Duration (seconds, {MIN_DURATION_SEC}–{MAX_DURATION_SEC})
+                </label>
+                <div className="mt-1.5 flex items-center gap-3">
+                  <input
+                    id="customDurationSeconds"
+                    type="number"
+                    min={MIN_DURATION_SEC}
+                    max={MAX_DURATION_SEC}
+                    step={1}
+                    value={customDurationInput}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setCustomDurationInput(val);
+                      const parsed = parseInt(val, 10);
+                      if (Number.isFinite(parsed)) {
+                        setTargetDuration(parsed);
+                      }
+                    }}
+                    className="w-32 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-primary focus:outline-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
+                  />
+                  <span className="text-xs text-neutral-500">
+                    ≈ {estimateSceneCount(targetDuration)}{' '}
+                    {estimateSceneCount(targetDuration) === 1 ? 'scene' : 'scenes'}
+                  </span>
+                </div>
+              </div>
+            )}
           </div>
 
           <div>
@@ -300,76 +419,90 @@ export default function VideoCreationWizardPage(): React.JSX.Element {
       {/* Step 3: Engine & Provider Key */}
       {step === 3 && (
         <div className="space-y-6">
-          <div>
-            <label className="block text-xs font-semibold text-neutral-800 dark:text-neutral-200">
-              Video Generation Provider
-            </label>
-            <select
-              value={selectedProviderId}
-              onChange={(e) => void handleProviderChange(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-primary focus:outline-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
-            >
-              {providers.map((p) => (
-                <option key={p.providerId} value={p.providerId}>
-                  {p.displayName} ({p.billingClassification.replace(/_/g, ' ')})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {isPaidOrUnknown && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-300">
-              <span className="font-semibold">⚠️ Notice:</span> This provider is classified as{' '}
-              <span className="font-semibold uppercase">{selectedProvider?.billingClassification}</span>.
-              Please verify you have appropriate API credits in your provider console.
-            </div>
-          )}
-
-          <div>
-            <label className="block text-xs font-semibold text-neutral-800 dark:text-neutral-200">
-              Provider Model
-            </label>
-            <select
-              value={selectedModelId}
-              onChange={(e) => setSelectedModelId(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-primary focus:outline-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
-            >
-              {availableModels.map((m) => (
-                <option key={m.modelId} value={m.modelId}>
-                  {m.displayName} ({m.minDurationSeconds}s-{m.maxDurationSeconds}s per clip)
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <div className="flex items-center justify-between">
-              <label className="block text-xs font-semibold text-neutral-800 dark:text-neutral-200">
-                Connected BYOK Key (Optional)
-              </label>
+          {integratedProviders.length === 0 ? (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
+              <p className="font-semibold">No BYOK provider keys connected yet</p>
+              <p className="mt-1 text-xs text-amber-800 dark:text-amber-300">
+                Add and enable at least one AI video provider API key in settings to use it here.
+              </p>
               <a
                 href="/settings/providers"
-                target="_blank"
-                className="text-[11px] text-primary hover:underline"
+                className="mt-3 inline-flex rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow hover:opacity-90"
               >
-                + Add New Key
+                + Connect API Provider Key
               </a>
             </div>
-            <select
-              value={selectedConnectionId}
-              onChange={(e) => setSelectedConnectionId(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-primary focus:outline-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
-            >
-              <option value="">Default Provider Key</option>
-              {connections
-                .filter((c) => c.providerId === selectedProviderId)
-                .map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.displayName} ({c.maskedKey})
-                  </option>
-                ))}
-            </select>
-          </div>
+          ) : (
+            <>
+              <div>
+                <label className="block text-xs font-semibold text-neutral-800 dark:text-neutral-200">
+                  Video Generation Provider (Connected BYOK Only)
+                </label>
+                <select
+                  value={selectedProviderId}
+                  onChange={(e) => void handleProviderChange(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-primary focus:outline-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
+                >
+                  {integratedProviders.map((p) => (
+                    <option key={p.providerId} value={p.providerId}>
+                      {p.displayName} ({p.billingClassification.replace(/_/g, ' ')})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {isPaidOrUnknown && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-300">
+                  <span className="font-semibold">⚠️ Notice:</span> This provider is classified as{' '}
+                  <span className="font-semibold uppercase">{selectedProvider?.billingClassification}</span>.
+                  Please verify you have appropriate API credits in your provider console.
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold text-neutral-800 dark:text-neutral-200">
+                  Provider Model
+                </label>
+                <select
+                  value={selectedModelId}
+                  onChange={(e) => setSelectedModelId(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-primary focus:outline-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
+                >
+                  {availableModels.map((m) => (
+                    <option key={m.modelId} value={m.modelId}>
+                      {m.displayName} ({m.minDurationSeconds}s-{m.maxDurationSeconds}s per clip)
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-semibold text-neutral-800 dark:text-neutral-200">
+                    Connected BYOK Key
+                  </label>
+                  <a
+                    href="/settings/providers"
+                    target="_blank"
+                    className="text-[11px] text-primary hover:underline"
+                  >
+                    + Add New Key
+                  </a>
+                </div>
+                <select
+                  value={selectedConnectionId}
+                  onChange={(e) => setSelectedConnectionId(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-primary focus:outline-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
+                >
+                  {providerConnections.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.displayName} ({c.maskedKey})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </>
+          )}
         </div>
       )}
 
@@ -390,7 +523,8 @@ export default function VideoCreationWizardPage(): React.JSX.Element {
               <div className="flex justify-between py-2">
                 <span className="text-neutral-500">Target Duration:</span>
                 <span className="font-medium text-neutral-800 dark:text-neutral-200">
-                  {targetDuration} seconds ({targetDuration / 5} scenes)
+                  {targetDuration} seconds ({estimateSceneCount(targetDuration)}{' '}
+                  {estimateSceneCount(targetDuration) === 1 ? 'scene' : 'scenes'})
                 </span>
               </div>
               <div className="flex justify-between py-2">
@@ -443,10 +577,26 @@ export default function VideoCreationWizardPage(): React.JSX.Element {
                 setError('Please provide a prompt for your video idea');
                 return;
               }
+              if (
+                step === 2 &&
+                (!Number.isInteger(targetDuration) ||
+                  targetDuration < MIN_DURATION_SEC ||
+                  targetDuration > MAX_DURATION_SEC)
+              ) {
+                setError(
+                  `Please enter a whole-number duration between ${MIN_DURATION_SEC} and ${MAX_DURATION_SEC} seconds`,
+                );
+                return;
+              }
+              if (step === 3 && (!selectedProviderId || !selectedConnectionId)) {
+                setError('Please connect and select a BYOK provider API key before continuing');
+                return;
+              }
               setError(null);
               setStep(step + 1);
             }}
-            className="rounded-lg bg-primary px-5 py-2 text-xs font-medium text-primary-foreground shadow hover:opacity-90"
+            disabled={step === 3 && integratedProviders.length === 0}
+            className="rounded-lg bg-primary px-5 py-2 text-xs font-medium text-primary-foreground shadow hover:opacity-90 disabled:opacity-50"
           >
             Continue →
           </button>

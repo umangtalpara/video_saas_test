@@ -14,9 +14,11 @@ export class MailService {
     const pass = this.configService.get<string>('SMTP_PASS', '');
     const smtpSecureRaw = this.configService.get<string>('SMTP_SECURE');
     const secure =
-      smtpSecureRaw !== undefined && smtpSecureRaw !== ''
-        ? String(smtpSecureRaw).toLowerCase() === 'true'
-        : port === 465;
+      port === 465
+        ? true
+        : smtpSecureRaw !== undefined && smtpSecureRaw !== ''
+          ? String(smtpSecureRaw).toLowerCase() === 'true'
+          : false;
 
     this.transporter = nodemailer.createTransport({
       host,

@@ -143,54 +143,43 @@ export class ScriptPlannerService {
     };
   }
 
+  private splitDurations(targetDuration: number): number[] {
+    const total = Math.max(3, Math.round(targetDuration));
+    if (total <= 10) return [total];
+    const sceneCount = Math.max(1, Math.ceil(total / 5));
+    const base = Math.floor(total / sceneCount);
+    const remainder = total % sceneCount;
+    return Array.from({ length: sceneCount }, (_, i) => base + (i < remainder ? 1 : 0));
+  }
+
   public planScenes(
     project: VideoProjectDocument,
     additionalInstructions?: string,
   ): PlannedScene[] {
-    const targetDuration = project.targetDurationSeconds || 30;
-    const clipDuration = 5;
-    const sceneCount = Math.max(1, Math.round(targetDuration / clipDuration));
-
+    const durations = this.splitDurations(project.targetDurationSeconds || 30);
+    const sceneCount = durations.length;
     const promptText = project.prompt.trim();
     const style = project.style || 'cinematic';
     const aspect = project.aspectRatio || '9:16';
     const instructions = additionalInstructions ? ` (${additionalInstructions})` : '';
 
-    const scenes: PlannedScene[] = [];
-
-    for (let i = 1; i <= sceneCount; i++) {
-      const templateIdx = (i - 1) % NARRATION_TEMPLATES.length;
-      const angleIdx = (i - 1) % VISUAL_ANGLES.length;
-
-      const narrationTemplate = NARRATION_TEMPLATES[templateIdx] || '';
-      const visualAngle = VISUAL_ANGLES[angleIdx] || '';
-
-      const narration = narrationTemplate.replace('{subject}', promptText.slice(0, 80));
-      const visualPrompt = `${visualAngle}. Subject: ${promptText}. Style: ${style}. Aspect: ${aspect}${instructions}.`;
-      const negativePrompt =
-        'blurry, low quality, distorted, extra limbs, watermark, text artifacts, bad anatomy';
-
-      const transition = i === 1 ? 'none' : i === sceneCount ? 'fade' : 'dissolve';
-      const continuityNotes =
-        i === 1
-          ? 'Establish setting and lighting palette'
-          : `Match camera direction and color tone with scene ${i - 1}`;
-
-      scenes.push({
+    return durations.map((plannedDurationSeconds, idx) => {
+      const i = idx + 1;
+      const narration = (NARRATION_TEMPLATES[idx % NARRATION_TEMPLATES.length] || '').replace('{subject}', promptText.slice(0, 80));
+      const visualAngle = VISUAL_ANGLES[idx % VISUAL_ANGLES.length] || '';
+      return {
         sceneNumber: i,
         narration,
-        visualPrompt,
-        negativePrompt,
-        plannedDurationSeconds: clipDuration,
+        visualPrompt: `${visualAngle}. Subject: ${promptText}. Style: ${style}. Aspect: ${aspect}${instructions}.`,
+        negativePrompt: 'blurry, low quality, distorted, extra limbs, watermark, text artifacts, bad anatomy',
+        plannedDurationSeconds,
         providerId: project.providerId || 'runway',
         modelId: project.modelId || 'gen4_turbo',
         generationMode: 'text_to_video',
-        continuityNotes,
-        transition,
+        continuityNotes: i === 1 ? 'Establish setting and lighting palette' : `Match camera direction and color tone with scene ${i - 1}`,
+        transition: i === 1 ? 'none' : i === sceneCount ? 'fade' : 'dissolve',
         status: SceneStatus.DRAFT,
-      });
-    }
-
-    return scenes;
+      };
+    });
   }
 }

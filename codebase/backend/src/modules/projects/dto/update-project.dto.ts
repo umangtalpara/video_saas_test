@@ -1,11 +1,12 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsEnum,
-  IsIn,
-  IsNumber,
+  IsInt,
   IsOptional,
   IsString,
+  Max,
   MaxLength,
+  Min,
   MinLength,
 } from 'class-validator';
 import { AspectRatio } from '../schemas/project.schema';
@@ -24,9 +25,10 @@ export class UpdateProjectDto {
   @MaxLength(3000)
   prompt?: string;
 
-  @ApiPropertyOptional({ enum: [30, 60, 90, 120] })
-  @IsNumber()
-  @IsIn([30, 60, 90, 120])
+  @ApiPropertyOptional({ example: 15, minimum: 3, maximum: 300 })
+  @IsInt()
+  @Min(3)
+  @Max(300)
   @IsOptional()
   targetDurationSeconds?: number;
 
