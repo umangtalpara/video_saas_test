@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ProjectsRepository } from '../../projects/projects.repository';
 import { ProviderAdapterRegistry } from '../adapters/provider-adapter.registry';
+import { ProviderError } from '../adapters/errors/provider-error';
 import { ProviderConnectionsService } from '../../provider-connections/provider-connections.service';
 import { SafeDownloaderService } from './safe-downloader.service';
 import { MediaInspectorService } from '../../media/services/media-inspector.service';
@@ -145,16 +146,21 @@ export class SceneProcessorService {
       await this.checkProjectCompletion(project);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Unknown generation error';
-      this.logger.error(`Scene ${sceneId} generation failed: ${msg}`);
+      const errorCode = err instanceof ProviderError ? err.code : 'UNKNOWN_ERROR';
+      const statusCode = err instanceof ProviderError ? (err.statusCode ?? null) : null;
+      const modelId = scene.modelId || project.modelId;
+      this.logger.error(
+        JSON.stringify({ event: 'scene_generation_failed', projectId, sceneId, sceneNumber: scene.sceneNumber, userId, providerId, modelId, errorCode, statusCode, message: msg }),
+      );
       if (this.usageService) {
         this.usageService.recordProviderCall({
-          userId, projectId, sceneId, providerId,
-          modelId: scene.modelId || project.modelId,
+          userId, projectId, sceneId, providerId, modelId,
           operation: UsageOperation.VIDEO_GENERATION,
           status: UsageStatus.FAILED,
           unitsConsumed: 0,
           durationSeconds: scene.plannedDurationSeconds || 5,
           errorMessage: msg,
+          metadata: { errorCode, statusCode, sceneNumber: scene.sceneNumber, failedAt: new Date().toISOString() },
         }).catch(() => {});
       }
       await this.projectsRepository.updateScene(sceneId, projectId, userId, {

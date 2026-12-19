@@ -176,6 +176,12 @@ export class NvidiaVideoProviderAdapter implements VideoProviderAdapter {
       if (status === 401 || status === 403) throw new ProviderAuthError(this.providerId, msg);
       if (status === 402) throw new ProviderQuotaExhaustedError(this.providerId, msg);
       if (status === 429) throw new ProviderRateLimitError(this.providerId, msg);
+      if (status === 404) {
+        throw new ProviderServerError(
+          this.providerId,
+          'NVIDIA Cosmos3 Nano endpoint returned 404. Your API key may lack Public API Endpoints / Cosmos preview access in build.nvidia.com — enable access or use Switch Provider.',
+        );
+      }
       throw new ProviderServerError(this.providerId, msg);
     }
     throw new ProviderServerError(
