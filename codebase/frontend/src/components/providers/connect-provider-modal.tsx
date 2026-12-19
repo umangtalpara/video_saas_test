@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Provider } from '../../types/providers';
 import {
   CreateProviderConnectionInput,
@@ -46,6 +46,13 @@ export function ConnectProviderModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!connectionToEdit && !providerId) {
+      const nextId = initialProviderId || providers[0]?.providerId || '';
+      if (nextId) setProviderId(nextId);
+    }
+  }, [isOpen, initialProviderId, providers, connectionToEdit, providerId]);
+
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -72,9 +79,16 @@ export function ConnectProviderModal({
         }
         await onSubmit(updateData);
       } else {
+        const effectiveProviderId =
+          providerId || initialProviderId || providers[0]?.providerId || '';
+        if (!effectiveProviderId) {
+          setError('Please select a provider');
+          setLoading(false);
+          return;
+        }
         await onSubmit({
-          providerId,
-          displayName: displayName || `${providerId.toUpperCase()} Key`,
+          providerId: effectiveProviderId,
+          displayName: displayName || `${effectiveProviderId.toUpperCase()} Key`,
           apiKey: apiKey.trim(),
           region,
           customBaseUrl,
