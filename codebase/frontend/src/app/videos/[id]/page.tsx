@@ -11,8 +11,13 @@ import {
   cancelProjectGeneration,
   fetchDownloadUrl,
   retryProjectRender,
+  updateProject,
   GenerationStatusResponse,
 } from '../../../lib/api/projects';
+import { fetchProviders, fetchProviderModels } from '../../../lib/api/providers';
+import { fetchProviderConnections } from '../../../lib/api/provider-connections';
+import { Provider, ProviderModel } from '../../../types/providers';
+import { ProviderConnection } from '../../../types/provider-connections';
 import { VideoProject, VideoScene } from '../../../types/projects';
 
 export default function ProjectDetailsPage(): React.JSX.Element {
@@ -39,6 +44,13 @@ export default function ProjectDetailsPage(): React.JSX.Element {
   const [previewScene, setPreviewScene] = useState<VideoScene | null>(null);
   const [regenerateScene, setRegenerateScene] = useState<VideoScene | null>(null);
   const [regeneratePrompt, setRegeneratePrompt] = useState('');
+  const [switchModalOpen, setSwitchModalOpen] = useState(false);
+  const [switchProviders, setSwitchProviders] = useState<Provider[]>([]);
+  const [switchConnections, setSwitchConnections] = useState<ProviderConnection[]>([]);
+  const [switchModels, setSwitchModels] = useState<ProviderModel[]>([]);
+  const [switchProviderId, setSwitchProviderId] = useState('');
+  const [switchConnectionId, setSwitchConnectionId] = useState('');
+  const [switchModelId, setSwitchModelId] = useState('');
 
   const loadData = useCallback(async () => {
     if (!projectId) return;
@@ -95,7 +107,7 @@ export default function ProjectDetailsPage(): React.JSX.Element {
       videoRef.current.pause();
       setIsPlaying(false);
     } else {
-      videoRef.current.play().then(() => setIsPlaying(true)).catch(() => {});
+      videoRef.current.play().then(() => setIsPlaying(true)).catch(() => { });
     }
   };
 
@@ -229,6 +241,76 @@ export default function ProjectDetailsPage(): React.JSX.Element {
     }
   };
 
+  const handleOpenSwitchProvider = async () => {
+    setSwitchModalOpen(true);
+    try {
+      const [provList, connList] = await Promise.all([
+        fetchProviders(),
+        fetchProviderConnections(),
+      ]);
+      const activeConns = connList.filter((c) => c.isEnabled);
+      const activeIds = new Set(activeConns.map((c) => c.providerId));
+      const connectedOnly = provList.filter((p) => activeIds.has(p.providerId));
+      setSwitchProviders(connectedOnly);
+      setSwitchConnections(activeConns);
+
+      if (connectedOnly.length > 0) {
+        const chosen = connectedOnly.find((p) => p.providerId !== project?.providerId) || connectedOnly[0]!;
+        setSwitchProviderId(chosen.providerId);
+        const conn = activeConns.find((c) => c.providerId === chosen.providerId);
+        setSwitchConnectionId(conn?.id || '');
+        const models = await fetchProviderModels(chosen.providerId);
+        setSwitchModels(models);
+        setSwitchModelId(models[0]?.modelId || '');
+      }
+    } catch (err: unknown) {
+      setToast({
+        message: err instanceof Error ? err.message : 'Failed to load connected providers',
+        type: 'error',
+      });
+    }
+  };
+
+  const handleSwitchProviderChange = async (providerId: string) => {
+    setSwitchProviderId(providerId);
+    const conn = switchConnections.find((c) => c.providerId === providerId);
+    setSwitchConnectionId(conn?.id || '');
+    try {
+      const models = await fetchProviderModels(providerId);
+      setSwitchModels(models);
+      setSwitchModelId(models[0]?.modelId || '');
+    } catch {
+      setSwitchModels([]);
+      setSwitchModelId('');
+    }
+  };
+
+  const handleConfirmSwitchProvider = async () => {
+    if (!switchProviderId || !switchConnectionId || !switchModelId) return;
+    try {
+      setActionLoading(true);
+      await updateProject(projectId, {
+        providerId: switchProviderId,
+        modelId: switchModelId,
+        providerConnectionId: switchConnectionId,
+      });
+      await startGeneration(projectId);
+      setSwitchModalOpen(false);
+      setToast({
+        message: `Switched to ${switchProviderId} (${switchModelId}) and queued generation!`,
+        type: 'success',
+      });
+      await loadData();
+    } catch (err: unknown) {
+      setToast({
+        message: err instanceof Error ? err.message : 'Failed to switch provider and retry',
+        type: 'error',
+      });
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
   const formatTime = (secs: number) => {
     const mins = Math.floor(secs / 60);
     const remainingSecs = Math.floor(secs % 60);
@@ -301,11 +383,10 @@ export default function ProjectDetailsPage(): React.JSX.Element {
       {/* Toast Notification */}
       {toast && (
         <div
-          className={`fixed bottom-6 right-6 z-50 flex items-center gap-3 rounded-lg px-4 py-3 text-sm shadow-xl ${
-            toast.type === 'success'
+          className={`fixed bottom-6 right-6 z-50 flex items-center gap-3 rounded-lg px-4 py-3 text-sm shadow-xl ${toast.type === 'success'
               ? 'bg-emerald-900 border border-emerald-700 text-emerald-100'
               : 'bg-rose-900 border border-rose-700 text-rose-100'
-          }`}
+            }`}
         >
           <span>{toast.message}</span>
           <button
@@ -353,20 +434,29 @@ export default function ProjectDetailsPage(): React.JSX.Element {
             ) : null}
 
             {project.status === 'failed' ? (
-              <button
-                onClick={handleRetryRender}
-                disabled={actionLoading}
-                className="rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 transition disabled:opacity-50"
-              >
-                Retry Render
-              </button>
+              <>
+                <button
+                  onClick={handleOpenSwitchProvider}
+                  disabled={actionLoading}
+                  className="rounded-lg border border-amber-600/60 bg-amber-950/40 px-3.5 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-900/60 transition disabled:opacity-50"
+                >
+                  Switch Provider
+                </button>
+                <button
+                  onClick={handleRetryRender}
+                  disabled={actionLoading}
+                  className="rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 transition disabled:opacity-50"
+                >
+                  Retry Render
+                </button>
+              </>
             ) : null}
 
             {project.status === 'awaiting_approval' ||
-            (project.status === 'draft' && project.scriptApproved) ||
-            (project.status === 'queued' &&
-              (genStatus?.scenes ?? project.scenes ?? []).length > 0 &&
-              (genStatus?.scenes ?? project.scenes ?? []).every((s) => s.status === 'draft')) ? (
+              (project.status === 'draft' && project.scriptApproved) ||
+              (project.status === 'queued' &&
+                (genStatus?.scenes ?? project.scenes ?? []).length > 0 &&
+                (genStatus?.scenes ?? project.scenes ?? []).every((s) => s.status === 'draft')) ? (
               <button
                 onClick={handleStartGeneration}
                 disabled={actionLoading}
@@ -724,6 +814,110 @@ export default function ProjectDetailsPage(): React.JSX.Element {
                 className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
               >
                 {actionLoading ? 'Queueing...' : 'Regenerate Clip'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Switch Provider & Retry Modal */}
+      {switchModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+          <div className="w-full max-w-lg rounded-2xl border border-slate-700 bg-slate-900 p-6 shadow-2xl space-y-5">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <h3 className="text-base font-bold text-white">
+                Switch Provider & Retry Generation
+              </h3>
+              <button
+                onClick={() => setSwitchModalOpen(false)}
+                className="text-slate-400 hover:text-white"
+              >
+                ✕
+              </button>
+            </div>
+
+            {switchProviders.length === 0 ? (
+              <div className="rounded-xl border border-amber-500/30 bg-amber-950/30 p-4 text-xs text-amber-200">
+                No enabled BYOK provider keys found. Add one in{' '}
+                <Link href="/settings/providers" className="underline font-semibold">
+                  API Keys (BYOK)
+                </Link>
+                .
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                    Connected BYOK Provider
+                  </label>
+                  <select
+                    value={switchProviderId}
+                    onChange={(e) => void handleSwitchProviderChange(e.target.value)}
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none"
+                  >
+                    {switchProviders.map((p) => (
+                      <option key={p.providerId} value={p.providerId}>
+                        {p.displayName} ({p.billingClassification.replace(/_/g, ' ')})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                    Model
+                  </label>
+                  <select
+                    value={switchModelId}
+                    onChange={(e) => setSwitchModelId(e.target.value)}
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none"
+                  >
+                    {switchModels.map((m) => (
+                      <option key={m.modelId} value={m.modelId}>
+                        {m.displayName} ({m.minDurationSeconds}s–{m.maxDurationSeconds}s)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                    API Key
+                  </label>
+                  <select
+                    value={switchConnectionId}
+                    onChange={(e) => setSwitchConnectionId(e.target.value)}
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none"
+                  >
+                    {switchConnections
+                      .filter((c) => c.providerId === switchProviderId)
+                      .map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.displayName} ({c.maskedKey})
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2.5">
+              <button
+                onClick={() => setSwitchModalOpen(false)}
+                className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-medium text-slate-300 hover:bg-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => void handleConfirmSwitchProvider()}
+                disabled={
+                  actionLoading ||
+                  !switchProviderId ||
+                  !switchConnectionId ||
+                  !switchModelId
+                }
+                className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+              >
+                {actionLoading ? 'Switching...' : 'Switch & Retry'}
               </button>
             </div>
           </div>

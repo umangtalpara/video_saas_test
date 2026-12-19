@@ -68,7 +68,12 @@ export class GenerationQueueService {
           scene._id.toString(),
           projectId,
           userId,
-          { status: SceneStatus.QUEUED, errorMessage: '' },
+          {
+            status: SceneStatus.QUEUED,
+            errorMessage: '',
+            providerId: project.providerId,
+            modelId: project.modelId,
+          },
         );
       }
     }
