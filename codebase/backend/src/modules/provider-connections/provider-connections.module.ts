@@ -8,6 +8,7 @@ import { ProviderConnectionsRepository } from './provider-connections.repository
 import { ProviderConnectionsService } from './provider-connections.service';
 import { ProviderConnectionsController } from './provider-connections.controller';
 import { ProvidersModule } from '../providers/providers.module';
+import { ProviderAdaptersModule } from '../generation/adapters/provider-adapters.module';
 import { EncryptionService } from '../../common/services/encryption.service';
 
 @Module({
@@ -16,6 +17,7 @@ import { EncryptionService } from '../../common/services/encryption.service';
       { name: ProviderConnection.name, schema: ProviderConnectionSchema },
     ]),
     ProvidersModule,
+    ProviderAdaptersModule,
   ],
   controllers: [ProviderConnectionsController],
   providers: [
@@ -30,4 +32,3 @@ import { EncryptionService } from '../../common/services/encryption.service';
   ],
 })
 export class ProviderConnectionsModule {}
-

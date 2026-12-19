@@ -2,8 +2,10 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import LimitsSettingsPage from './page';
 import * as usageApi from '../../../lib/api/usage';
+import * as providersApi from '../../../lib/api/providers';
 
 jest.mock('../../../lib/api/usage');
+jest.mock('../../../lib/api/providers');
 
 describe('LimitsSettingsPage', () => {
   const mockLimits: usageApi.UserLimits = {
@@ -18,9 +20,14 @@ describe('LimitsSettingsPage', () => {
     jest.clearAllMocks();
     (usageApi.fetchUserLimits as jest.Mock).mockResolvedValue(mockLimits);
     (usageApi.updateUserLimits as jest.Mock).mockResolvedValue(mockLimits);
+    (providersApi.fetchProviders as jest.Mock).mockResolvedValue([
+      { providerId: 'nvidia-cosmos', displayName: 'NVIDIA (Cosmos3 Nano)' },
+      { providerId: 'wan', displayName: 'Alibaba Model Studio (Wan)' },
+      { providerId: 'huggingface', displayName: 'Hugging Face' },
+    ]);
   });
 
-  it('renders limit settings form with preloaded values', async () => {
+  it('renders limit settings form with preloaded values and full catalog providers', async () => {
     render(<LimitsSettingsPage />);
 
     expect(screen.getByText(/Loading limit settings/i)).toBeInTheDocument();
@@ -37,6 +44,9 @@ describe('LimitsSettingsPage', () => {
 
     const maxCostInput = screen.getByLabelText(/Max Cost Per Project/i) as HTMLInputElement;
     expect(maxCostInput.value).toBe('15');
+
+    expect(screen.getByRole('button', { name: /NVIDIA \(Cosmos3 Nano\)/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Hugging Face/i })).toBeInTheDocument();
   });
 
   it('updates limits when submitted', async () => {
@@ -62,4 +72,3 @@ describe('LimitsSettingsPage', () => {
     });
   });
 });
-

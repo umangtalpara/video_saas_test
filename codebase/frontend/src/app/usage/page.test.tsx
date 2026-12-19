@@ -65,5 +65,17 @@ describe('UsagePage', () => {
     expect(screen.getAllByText(/WAN/i).length).toBeGreaterThan(0);
     expect(screen.getByText('video_generation')).toBeInTheDocument();
   });
+
+  it('shows error banner instead of demo data when API fails', async () => {
+    (usageApi.fetchUsageSummary as jest.Mock).mockRejectedValueOnce(new Error('Network down'));
+
+    render(<UsagePage />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Network down')).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/Daily Generation Cap/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Retry/i })).toBeInTheDocument();
+  });
 });
 

@@ -66,6 +66,10 @@ export class S3StorageService {
     return this.bucket;
   }
 
+  public getRegion(): string {
+    return this.region;
+  }
+
   public buildSceneKey(userId: string, projectId: string, sceneId: string): string {
     return `users/${userId}/projects/${projectId}/scenes/${sceneId}.mp4`;
   }

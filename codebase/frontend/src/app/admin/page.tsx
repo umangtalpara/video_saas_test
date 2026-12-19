@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   fetchAdminDashboard,
   fetchAdminUsers,
@@ -27,43 +27,49 @@ export default function AdminPage(): React.JSX.Element {
   const [jobs, setJobs] = useState<AdminJobItem[]>([]);
   const [logs, setLogs] = useState<AdminAuditLogItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
 
-  useEffect(() => {
-    let isMounted = true;
-    async function loadAdminData() {
-      try {
-        setLoading(true);
-        const [dash, usersData, jobsData, auditData] = await Promise.all([
-          fetchAdminDashboard().catch(() => ({
-            stats: { totalUsers: 12, activeUsers: 11, suspendedUsers: 1, totalProjects: 24, completedProjects: 20, failedProjects: 2, renderingProjects: 2, totalProviderCalls: 65, estimatedCostUsd: 3.25 },
-            providers: [{ providerId: 'wan', displayName: 'Wan 2.1 Video', isEnabled: true }, { providerId: 'runway', displayName: 'Runway Gen-3', isEnabled: true }],
-          })),
-          fetchAdminUsers(20, 0).catch(() => ({ users: [{ _id: 'u1', name: 'Demo User', email: 'demo@example.com', role: 'user', status: 'active' }], total: 1 })),
-          fetchAdminJobs(20, 0).catch(() => ({ jobs: [{ _id: 'j1', title: 'Cyberpunk Race', userId: 'u1', providerId: 'wan', status: 'completed', createdAt: new Date().toISOString() }], total: 1 })),
-          fetchAdminAuditLogs(20, 0).catch(() => ({ logs: [{ _id: 'a1', adminEmail: 'admin@videoforge.ai', action: 'provider_killswitch_toggle', targetType: 'provider', targetId: 'mock', ipAddress: '127.0.0.1', createdAt: new Date().toISOString() }], total: 1 })),
-        ]);
+  const loadAdminData = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const [dash, usersData, jobsData, auditData] = await Promise.all([
+        fetchAdminDashboard(),
+        fetchAdminUsers(20, 0),
+        fetchAdminJobs(20, 0),
+        fetchAdminAuditLogs(20, 0),
+      ]);
 
-        if (isMounted) {
-          setStats(dash.stats);
-          setProviders(dash.providers);
-          setUsers(usersData.users);
-          setJobs(jobsData.jobs);
-          setLogs(auditData.logs);
-        }
-      } finally {
-        if (isMounted) setLoading(false);
-      }
+      setStats(dash.stats);
+      setProviders(dash.providers);
+      setUsers(usersData.users);
+      setJobs(jobsData.jobs);
+      setLogs(auditData.logs);
+    } catch (err: unknown) {
+      setStats(null);
+      setProviders([]);
+      setUsers([]);
+      setJobs([]);
+      setLogs([]);
+      setError(err instanceof Error ? err.message : 'Failed to load administration console data');
+    } finally {
+      setLoading(false);
     }
-    loadAdminData();
-    return () => { isMounted = false; };
   }, []);
+
+  useEffect(() => {
+    void loadAdminData();
+  }, [loadAdminData]);
 
   const handleToggleKillswitch = async (providerId: string, currentStatus: boolean) => {
     try {
       setActionLoading(providerId);
+      setError(null);
       const res = await toggleProviderKillswitch(providerId, !currentStatus, 'Admin killswitch toggle');
       setProviders((prev) => prev.map((p) => (p.providerId === providerId ? { ...p, isEnabled: res.isEnabled } : p)));
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to toggle provider killswitch');
     } finally {
       setActionLoading(null);
     }
@@ -72,9 +78,12 @@ export default function AdminPage(): React.JSX.Element {
   const handleToggleUserStatus = async (userId: string, currentStatus: string) => {
     try {
       setActionLoading(userId);
+      setError(null);
       const nextStatus = currentStatus === 'active' ? 'suspended' : 'active';
       const updated = await updateAdminUserStatus(userId, nextStatus);
       setUsers((prev) => prev.map((u) => (u._id === userId ? { ...u, status: updated.status } : u)));
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to update user status');
     } finally {
       setActionLoading(null);
     }
@@ -97,48 +106,64 @@ export default function AdminPage(): React.JSX.Element {
         </div>
       </div>
 
-      <div className="flex border-b border-slate-800 space-x-6 mb-8">
-        {[
-          { id: 'overview', label: 'Overview & Killswitches' },
-          { id: 'users', label: 'User Management' },
-          { id: 'jobs', label: 'Job Diagnostics' },
-          { id: 'audit', label: 'Security Audit Trail' },
-        ].map((tab) => (
+      {error && (
+        <div className="p-4 mb-6 rounded-lg bg-red-900/30 border border-red-800 text-red-300 text-sm flex items-center justify-between gap-4">
+          <span>{error}</span>
           <button
-            key={tab.id}
             type="button"
-            onClick={() => setActiveTab(tab.id as typeof activeTab)}
-            className={`pb-3 text-sm font-semibold transition border-b-2 ${
-              activeTab === tab.id
-                ? 'text-indigo-400 border-indigo-500'
-                : 'text-slate-400 border-transparent hover:text-slate-200'
-            }`}
+            onClick={() => void loadAdminData()}
+            className="px-3 py-1 rounded bg-red-800/60 hover:bg-red-700/60 text-white text-xs font-medium transition"
           >
-            {tab.label}
+            Retry
           </button>
-        ))}
-      </div>
-
-      {activeTab === 'overview' && stats && (
-        <OverviewTab
-          stats={stats}
-          providers={providers}
-          onToggleKillswitch={handleToggleKillswitch}
-          loadingKillswitch={actionLoading}
-        />
+        </div>
       )}
 
-      {activeTab === 'users' && (
-        <UsersTab
-          users={users}
-          onToggleStatus={handleToggleUserStatus}
-          loadingAction={actionLoading}
-        />
-      )}
+      {!error && (
+        <>
+          <div className="flex border-b border-slate-800 space-x-6 mb-8">
+            {[
+              { id: 'overview', label: 'Overview & Killswitches' },
+              { id: 'users', label: 'User Management' },
+              { id: 'jobs', label: 'Job Diagnostics' },
+              { id: 'audit', label: 'Security Audit Trail' },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id as typeof activeTab)}
+                className={`pb-3 text-sm font-semibold transition border-b-2 ${
+                  activeTab === tab.id
+                    ? 'text-indigo-400 border-indigo-500'
+                    : 'text-slate-400 border-transparent hover:text-slate-200'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
 
-      {activeTab === 'jobs' && <JobsTab jobs={jobs} />}
-      {activeTab === 'audit' && <AuditTab logs={logs} />}
+          {activeTab === 'overview' && stats && (
+            <OverviewTab
+              stats={stats}
+              providers={providers}
+              onToggleKillswitch={handleToggleKillswitch}
+              loadingKillswitch={actionLoading}
+            />
+          )}
+
+          {activeTab === 'users' && (
+            <UsersTab
+              users={users}
+              onToggleStatus={handleToggleUserStatus}
+              loadingAction={actionLoading}
+            />
+          )}
+
+          {activeTab === 'jobs' && <JobsTab jobs={jobs} />}
+          {activeTab === 'audit' && <AuditTab logs={logs} />}
+        </>
+      )}
     </div>
   );
 }
-

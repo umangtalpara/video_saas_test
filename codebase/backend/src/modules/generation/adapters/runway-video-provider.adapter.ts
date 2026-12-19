@@ -11,10 +11,12 @@ import {
 import {
   ProviderAuthError,
   ProviderQuotaExhaustedError,
+  ProviderRateLimitError,
   ProviderServerError,
 } from './errors/provider-error';
 
-const DEFAULT_BASE_URL = 'https://api.runwayml.com/v1';
+const DEFAULT_BASE_URL = 'https://api.dev.runwayml.com/v1';
+const RUNWAY_API_VERSION = '2024-11-06';
 
 @Injectable()
 export class RunwayVideoProviderAdapter implements VideoProviderAdapter {
@@ -25,7 +27,7 @@ export class RunwayVideoProviderAdapter implements VideoProviderAdapter {
       baseURL: credentials.baseUrl || DEFAULT_BASE_URL,
       headers: {
         Authorization: `Bearer ${credentials.apiKey}`,
-        'X-Runway-Version': '2024-11-06',
+        'X-Runway-Version': RUNWAY_API_VERSION,
         'Content-Type': 'application/json',
       },
       timeout: 30000,
@@ -38,11 +40,33 @@ export class RunwayVideoProviderAdapter implements VideoProviderAdapter {
     const start = Date.now();
     try {
       if (!credentials.apiKey || credentials.apiKey.length < 8) {
-        throw new ProviderAuthError(this.providerId, 'API key invalid');
+        throw new ProviderAuthError(this.providerId, 'API key invalid or too short');
       }
+      const client = this.createClient(credentials);
+      const res = await client.get('/organization', {
+        validateStatus: (s: number) => s < 500,
+      });
+
+      if (res.status === 401 || res.status === 403) {
+        return {
+          isValid: false,
+          message: 'Runway API key rejected (unauthorized)',
+          latencyMs: Date.now() - start,
+        };
+      }
+
+      if (res.status >= 200 && res.status < 300) {
+        return {
+          isValid: true,
+          message: 'Runway Developer API credentials verified',
+          latencyMs: Date.now() - start,
+          providerInfo: res.data as Record<string, unknown>,
+        };
+      }
+
       return {
         isValid: true,
-        message: 'Runway credentials verified',
+        message: 'Runway Developer API key accepted',
         latencyMs: Date.now() - start,
       };
     } catch (err: unknown) {
@@ -60,35 +84,47 @@ export class RunwayVideoProviderAdapter implements VideoProviderAdapter {
     idempotencyKey: string,
   ): Promise<ProviderGenerationAccepted> {
     const client = this.createClient(credentials);
+    const endpoint = request.imageUrl ? '/image_to_video' : '/text_to_video';
+    const ratio = request.aspectRatio === '9:16' ? '720:1280' : '1280:720';
+    const model = request.modelId || 'gen4_turbo';
+
+    const payload: Record<string, unknown> = {
+      model,
+      promptText: request.prompt,
+      ratio,
+      duration: request.durationSeconds || 5,
+      ...(request.imageUrl ? { promptImage: request.imageUrl } : {}),
+    };
+
     try {
-      const response = await client.post<{ id?: string }>(
-        '/tasks',
-        {
-          taskType: 'gen3a_turbo',
-          promptText: request.prompt,
-          duration: request.durationSeconds || 5,
-          ratio: request.aspectRatio === '9:16' ? '720:1280' : '1280:720',
-        },
-        {
-          headers: { 'Idempotency-Key': idempotencyKey },
-        },
-      );
+      const response = await client.post<{ id?: string }>(endpoint, payload, {
+        headers: { 'Idempotency-Key': idempotencyKey },
+      });
+
+      if (!response.data?.id) {
+        throw new ProviderServerError(this.providerId, 'Missing task id in Runway response');
+      }
 
       return {
-        providerJobId: response.data?.id || `runway-job-${Date.now()}`,
+        providerJobId: response.data.id,
         status: 'queued',
         estimatedDurationSeconds: 60,
       };
     } catch (error: unknown) {
+      if (error instanceof ProviderServerError) throw error;
       if (axios.isAxiosError(error)) {
-        const err = error as AxiosError<{ message?: string }>;
-        if (err.response?.status === 401) {
-          throw new ProviderAuthError(this.providerId, 'Runway unauthorized');
+        const err = error as AxiosError<{ error?: string; message?: string }>;
+        const msg = err.response?.data?.error || err.response?.data?.message || err.message;
+        if (err.response?.status === 401 || err.response?.status === 403) {
+          throw new ProviderAuthError(this.providerId, msg);
         }
         if (err.response?.status === 402) {
-          throw new ProviderQuotaExhaustedError(this.providerId, 'Runway credits exhausted');
+          throw new ProviderQuotaExhaustedError(this.providerId, msg);
         }
-        throw new ProviderServerError(this.providerId, err.message);
+        if (err.response?.status === 429) {
+          throw new ProviderRateLimitError(this.providerId, msg);
+        }
+        throw new ProviderServerError(this.providerId, msg);
       }
       throw new ProviderServerError(this.providerId, 'Network error');
     }
@@ -101,8 +137,10 @@ export class RunwayVideoProviderAdapter implements VideoProviderAdapter {
     const client = this.createClient(credentials);
     try {
       const response = await client.get<{
-        status?: 'PENDING' | 'RUNNING' | 'SUCCEEDED' | 'FAILED';
+        status?: 'PENDING' | 'RUNNING' | 'SUCCEEDED' | 'FAILED' | 'CANCELLED' | 'THROTTLED';
         output?: string[];
+        failure?: string;
+        failureCode?: string;
       }>(`/tasks/${providerJobId}`);
 
       const status = response.data?.status;
@@ -115,11 +153,12 @@ export class RunwayVideoProviderAdapter implements VideoProviderAdapter {
           completedAt: new Date(),
         };
       }
-      if (status === 'FAILED') {
+      if (status === 'FAILED' || status === 'CANCELLED') {
         return {
           providerJobId,
           status: 'failed',
-          errorMessage: 'Runway generation failed',
+          errorCode: response.data?.failureCode,
+          errorMessage: response.data?.failure || 'Runway generation failed',
         };
       }
       return {
@@ -135,4 +174,3 @@ export class RunwayVideoProviderAdapter implements VideoProviderAdapter {
     }
   }
 }
-

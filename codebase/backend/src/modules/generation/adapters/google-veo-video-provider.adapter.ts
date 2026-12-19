@@ -11,6 +11,7 @@ import {
 import {
   ProviderAuthError,
   ProviderQuotaExhaustedError,
+  ProviderRateLimitError,
   ProviderServerError,
 } from './errors/provider-error';
 
@@ -37,17 +38,25 @@ export class GoogleVeoVideoProviderAdapter implements VideoProviderAdapter {
     const start = Date.now();
     try {
       if (!credentials.apiKey || credentials.apiKey.length < 10) {
-        throw new ProviderAuthError(this.providerId, 'Google AI key invalid');
+        throw new ProviderAuthError(this.providerId, 'Google AI API key invalid or too short');
       }
+      const client = this.createClient(credentials);
+      await client.get('/models?pageSize=1');
       return {
         isValid: true,
-        message: 'Google AI / Veo API key verified',
+        message: 'Google AI / Veo API key verified against generativelanguage.googleapis.com',
         latencyMs: Date.now() - start,
       };
     } catch (err: unknown) {
+      const msg = axios.isAxiosError(err)
+        ? (err.response?.data as { error?: { message?: string } } | undefined)?.error?.message ||
+          err.message
+        : err instanceof Error
+          ? err.message
+          : 'Validation failed';
       return {
         isValid: false,
-        message: err instanceof Error ? err.message : 'Validation failed',
+        message: msg,
         latencyMs: Date.now() - start,
       };
     }
@@ -59,30 +68,41 @@ export class GoogleVeoVideoProviderAdapter implements VideoProviderAdapter {
     _idempotencyKey: string,
   ): Promise<ProviderGenerationAccepted> {
     const client = this.createClient(credentials);
-    const model = request.modelId || 'veo-2';
+    const model = request.modelId || 'veo-2.0-generate-001';
 
     try {
       const response = await client.post<{ name?: string }>(
-        `/models/${model}:predictVideo`,
+        `/models/${model}:predictLongRunning`,
         {
-          prompt: { text: request.prompt },
-          video_duration_seconds: request.durationSeconds || 5,
-          aspect_ratio: request.aspectRatio === '9:16' ? '9:16' : '16:9',
+          instances: [{ prompt: request.prompt }],
+          parameters: {
+            sampleCount: 1,
+            aspectRatio: request.aspectRatio === '9:16' ? '9:16' : '16:9',
+            durationSeconds: request.durationSeconds || 5,
+            ...(request.resolution ? { resolution: request.resolution } : {}),
+            ...(request.negativePrompt ? { negativePrompt: request.negativePrompt } : {}),
+          },
         },
       );
 
+      if (!response.data?.name) {
+        throw new ProviderServerError(this.providerId, 'Missing operation name in Google Veo response');
+      }
+
       return {
-        providerJobId: response.data?.name || `veo-op-${Date.now()}`,
+        providerJobId: response.data.name,
         status: 'queued',
-        estimatedDurationSeconds: 45,
+        estimatedDurationSeconds: 60,
       };
     } catch (error: unknown) {
+      if (error instanceof ProviderServerError) throw error;
       if (axios.isAxiosError(error)) {
         const err = error as AxiosError<{ error?: { message?: string } }>;
         const status = err.response?.status;
         const msg = err.response?.data?.error?.message || err.message;
         if (status === 401 || status === 403) throw new ProviderAuthError(this.providerId, msg);
         if (status === 402) throw new ProviderQuotaExhaustedError(this.providerId, msg);
+        if (status === 429) throw new ProviderRateLimitError(this.providerId, msg);
         throw new ProviderServerError(this.providerId, msg);
       }
       throw new ProviderServerError(this.providerId, 'Google Veo request failed');
@@ -94,15 +114,20 @@ export class GoogleVeoVideoProviderAdapter implements VideoProviderAdapter {
     providerJobId: string,
   ): Promise<ProviderGenerationStatus> {
     const client = this.createClient(credentials);
-    const endpoint = providerJobId.startsWith('operations/')
-      ? `/${providerJobId}`
+    const endpoint = providerJobId.startsWith('operations/') || providerJobId.includes('/operations/')
+      ? `/${providerJobId.replace(/^\//, '')}`
       : `/operations/${providerJobId}`;
 
     try {
       const response = await client.get<{
         done?: boolean;
         error?: { message?: string };
-        response?: { video?: { uri?: string } };
+        response?: {
+          video?: { uri?: string };
+          generateVideoResponse?: {
+            generatedSamples?: Array<{ video?: { uri?: string } }>;
+          };
+        };
       }>(endpoint);
 
       const data = response.data;
@@ -114,10 +139,14 @@ export class GoogleVeoVideoProviderAdapter implements VideoProviderAdapter {
             errorMessage: data.error.message || 'Veo generation failed',
           };
         }
+        const videoUrl =
+          data.response?.generateVideoResponse?.generatedSamples?.[0]?.video?.uri ||
+          data.response?.video?.uri ||
+          null;
         return {
           providerJobId,
           status: 'succeeded',
-          videoUrl: data.response?.video?.uri || null,
+          videoUrl,
           completedAt: new Date(),
         };
       }
@@ -128,11 +157,11 @@ export class GoogleVeoVideoProviderAdapter implements VideoProviderAdapter {
       };
     } catch (error: unknown) {
       if (axios.isAxiosError(error)) {
-        const err = error as AxiosError<{ message?: string }>;
-        throw new ProviderServerError(this.providerId, err.message);
+        const err = error as AxiosError<{ error?: { message?: string }; message?: string }>;
+        const msg = err.response?.data?.error?.message || err.response?.data?.message || err.message;
+        throw new ProviderServerError(this.providerId, msg);
       }
       throw new ProviderServerError(this.providerId, 'Polling failed');
     }
   }
 }
-

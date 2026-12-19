@@ -3,6 +3,8 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { fetchUserLimits, updateUserLimits, UserLimits } from '../../../lib/api/usage';
+import { fetchProviders } from '../../../lib/api/providers';
+import { Provider } from '../../../types/providers';
 
 export default function LimitsSettingsPage(): React.JSX.Element {
   const [limits, setLimits] = useState<UserLimits>({
@@ -12,6 +14,7 @@ export default function LimitsSettingsPage(): React.JSX.Element {
     blockPaidProviders: true,
     allowedProviders: [],
   });
+  const [catalogProviders, setCatalogProviders] = useState<Provider[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -20,15 +23,26 @@ export default function LimitsSettingsPage(): React.JSX.Element {
     let isMounted = true;
     async function load() {
       try {
-        const data = await fetchUserLimits();
-        if (isMounted) setLimits(data);
-      } catch {
-        // Fallback to default state
+        const [data, providers] = await Promise.all([
+          fetchUserLimits(),
+          fetchProviders(),
+        ]);
+        if (isMounted) {
+          setLimits(data);
+          setCatalogProviders(providers);
+        }
+      } catch (err: unknown) {
+        if (isMounted) {
+          setMessage({
+            type: 'error',
+            text: err instanceof Error ? err.message : 'Failed to load limit settings or provider catalog',
+          });
+        }
       } finally {
         if (isMounted) setLoading(false);
       }
     }
-    load();
+    void load();
     return () => { isMounted = false; };
   }, []);
 
@@ -148,21 +162,25 @@ export default function LimitsSettingsPage(): React.JSX.Element {
         <div className="pt-4 border-t border-slate-800">
           <p className="text-xs font-semibold text-slate-300 uppercase mb-2">Provider Whitelist (Optional)</p>
           <p className="text-xs text-slate-500 mb-3">If selected, only the chosen providers will be allowed for generation.</p>
-          <div className="flex flex-wrap gap-2">
-            {['mock', 'wan', 'runway'].map((pid) => {
-              const active = limits.allowedProviders?.includes(pid);
-              return (
-                <button
-                  key={pid}
-                  type="button"
-                  onClick={() => toggleProvider(pid)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition uppercase ${active ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-400 hover:bg-slate-700'}`}
-                >
-                  {active ? `✓ ${pid}` : `+ ${pid}`}
-                </button>
-              );
-            })}
-          </div>
+          {catalogProviders.length === 0 ? (
+            <p className="text-xs text-slate-500">No providers available in catalog.</p>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              {catalogProviders.map((provider) => {
+                const active = limits.allowedProviders?.includes(provider.providerId);
+                return (
+                  <button
+                    key={provider.providerId}
+                    type="button"
+                    onClick={() => toggleProvider(provider.providerId)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${active ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-400 hover:bg-slate-700'}`}
+                  >
+                    {active ? `✓ ${provider.displayName}` : `+ ${provider.displayName}`}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         <div className="pt-4 flex justify-end">
@@ -178,4 +196,3 @@ export default function LimitsSettingsPage(): React.JSX.Element {
     </div>
   );
 }
-

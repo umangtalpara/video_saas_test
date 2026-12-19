@@ -9,12 +9,15 @@ describe('HuggingFaceVideoProviderAdapter', () => {
   let adapter: HuggingFaceVideoProviderAdapter;
   const mockS3Service = {
     uploadBuffer: jest.fn().mockResolvedValue({
-      publicUrl: 'https://jaguai.s3.amazonaws.com/hf-video.mp4',
+      publicUrl: 'https://jaguai.s3.ap-south-1.amazonaws.com/hf-video.mp4',
     }),
   } as unknown as S3StorageService;
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockedAxios.isAxiosError.mockImplementation((p: unknown) =>
+      Boolean(p && typeof p === 'object' && 'isAxiosError' in p),
+    );
     adapter = new HuggingFaceVideoProviderAdapter(mockS3Service);
   });
 
@@ -23,19 +26,33 @@ describe('HuggingFaceVideoProviderAdapter', () => {
     expect(adapter.providerId).toBe('huggingface');
   });
 
-  it('should validate valid Hugging Face API token starting with hf_', async () => {
+  it('should validate token via huggingface.co/api/whoami-v2', async () => {
+    mockedAxios.get.mockResolvedValueOnce({ status: 200, data: { name: 'test-user' } });
     const res = await adapter.validateCredentials({ apiKey: 'hf_validtoken12345678' });
     expect(res.isValid).toBe(true);
+    expect(res.message).toContain('test-user');
+    expect(mockedAxios.get).toHaveBeenCalledWith(
+      'https://huggingface.co/api/whoami-v2',
+      expect.objectContaining({ headers: { Authorization: 'Bearer hf_validtoken12345678' } }),
+    );
   });
 
-  it('should reject invalid Hugging Face token', async () => {
+  it('should reject invalid prefix without network call', async () => {
     const res = await adapter.validateCredentials({ apiKey: 'invalid-token' });
     expect(res.isValid).toBe(false);
+    expect(mockedAxios.get).not.toHaveBeenCalled();
   });
 
-  it('should stream video bytes and upload to S3', async () => {
+  it('should retry on 503 model loading and return succeeded with S3 videoUrl', async () => {
     const fakeBuffer = Buffer.from('fake mp4 video bytes');
-    const mockPost = jest.fn().mockResolvedValue({ data: fakeBuffer });
+    const mockPost = jest
+      .fn()
+      .mockRejectedValueOnce({
+        isAxiosError: true,
+        response: { status: 503, data: { error: 'Model loading', estimated_time: 1 } },
+        message: 'Service Unavailable',
+      })
+      .mockResolvedValueOnce({ data: fakeBuffer });
     mockedAxios.create.mockReturnValue({ post: mockPost } as unknown as ReturnType<typeof axios.create>);
 
     const res = await adapter.generateVideo(
@@ -49,12 +66,15 @@ describe('HuggingFaceVideoProviderAdapter', () => {
       'idemp-hf-1',
     );
 
-    expect(res.providerJobId).toBeDefined();
+    expect(mockPost).toHaveBeenCalledTimes(2);
     expect(mockS3Service.uploadBuffer).toHaveBeenCalled();
+    expect(res.status).toBe('succeeded');
+    expect(res.videoUrl).toBe('https://jaguai.s3.ap-south-1.amazonaws.com/hf-video.mp4');
+  });
 
-    const status = await adapter.getGenerationStatus({ apiKey: 'hf_token123' }, res.providerJobId);
-    expect(status.status).toBe('succeeded');
-    expect(status.videoUrl).toBe('https://jaguai.s3.amazonaws.com/hf-video.mp4');
+  it('should return failed status if getGenerationStatus is called on sync adapter', async () => {
+    const status = await adapter.getGenerationStatus({ apiKey: 'hf_token123' }, 'hf-123');
+    expect(status.status).toBe('failed');
+    expect(status.errorCode).toBe('ASYNC_POLL_UNSUPPORTED');
   });
 });
-

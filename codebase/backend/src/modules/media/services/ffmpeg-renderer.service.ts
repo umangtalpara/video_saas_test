@@ -24,10 +24,19 @@ export class FFmpegRendererService {
     });
   }
 
+  private assertFFmpegOrTestMode(): void {
+    if (process.env['NODE_ENV'] !== 'test') {
+      throw new Error(
+        'FFmpeg binary is not installed or unavailable on PATH. Install FFmpeg to render videos.',
+      );
+    }
+  }
+
   public async runFFmpeg(args: string[]): Promise<boolean> {
     const available = await this.isFFmpegAvailable();
     if (!available) {
-      this.logger.debug('FFmpeg not installed; simulated execution for test/dev mode');
+      this.assertFFmpegOrTestMode();
+      this.logger.debug('FFmpeg not installed; simulated execution for test mode');
       return false;
     }
 
@@ -62,7 +71,7 @@ export class FFmpegRendererService {
   ): Promise<string> {
     const isAvail = await this.isFFmpegAvailable();
     if (!isAvail) {
-      // Simulation mode: create output file containing concatenated content or mock MP4
+      this.assertFFmpegOrTestMode();
       const mockBuffer = Buffer.from(
         `MOCK_RENDERED_CONCATENATED_MP4_VIDEO_CONTAINER_${Date.now()}`,
       );
@@ -78,6 +87,23 @@ export class FFmpegRendererService {
     return outputPath;
   }
 
+  public async mixAudioTrack(
+    videoPath: string,
+    audioPath: string,
+    outputPath: string,
+  ): Promise<string> {
+    const isAvail = await this.isFFmpegAvailable();
+    if (!isAvail) {
+      this.assertFFmpegOrTestMode();
+      await fs.copyFile(videoPath, outputPath);
+      return outputPath;
+    }
+
+    const args = FFmpegCommandBuilder.buildAudioMixArgs(videoPath, audioPath, outputPath);
+    await this.runFFmpeg(args);
+    return outputPath;
+  }
+
   public async burnSubtitles(
     videoPath: string,
     srtPath: string,
@@ -85,7 +111,7 @@ export class FFmpegRendererService {
   ): Promise<string> {
     const isAvail = await this.isFFmpegAvailable();
     if (!isAvail) {
-      // In simulation mode, copy the input video as output
+      this.assertFFmpegOrTestMode();
       try {
         await fs.copyFile(videoPath, outputPath);
       } catch {
@@ -106,7 +132,7 @@ export class FFmpegRendererService {
   ): Promise<string> {
     const isAvail = await this.isFFmpegAvailable();
     if (!isAvail) {
-      // Simulation mode: write mock JPEG poster
+      this.assertFFmpegOrTestMode();
       const mockJpeg = Buffer.from(
         `\xFF\xD8\xFF\xE0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00\xFF\xDB\x00C\x00MOCK_JPEG_POSTER_${Date.now()}\xFF\xD9`,
       );
@@ -119,4 +145,3 @@ export class FFmpegRendererService {
     return outputPath;
   }
 }
-

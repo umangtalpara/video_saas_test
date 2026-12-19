@@ -14,23 +14,27 @@ import {
   ProviderRateLimitError,
   ProviderServerError,
 } from './errors/provider-error';
+import { S3StorageService } from '../../media/services/s3-storage.service';
 
-const DEFAULT_BASE_URL = 'https://integrate.api.nvidia.com/v1';
+const DEFAULT_COSMOS_BASE_URL = 'https://ai.api.nvidia.com/v1';
+const MODELS_PROBE_URL = 'https://integrate.api.nvidia.com/v1/models';
 
 @Injectable()
 export class NvidiaVideoProviderAdapter implements VideoProviderAdapter {
   public readonly providerId = 'nvidia-cosmos';
   private readonly logger = new Logger(NvidiaVideoProviderAdapter.name);
 
+  constructor(private readonly s3StorageService: S3StorageService) {}
+
   private createClient(credentials: DecryptedCredentials) {
     return axios.create({
-      baseURL: credentials.baseUrl || DEFAULT_BASE_URL,
+      baseURL: credentials.baseUrl || DEFAULT_COSMOS_BASE_URL,
       headers: {
         Authorization: `Bearer ${credentials.apiKey}`,
         'Content-Type': 'application/json',
         Accept: 'application/json',
       },
-      timeout: 30000,
+      timeout: 120000,
     });
   }
 
@@ -42,15 +46,27 @@ export class NvidiaVideoProviderAdapter implements VideoProviderAdapter {
       if (!credentials.apiKey || credentials.apiKey.length < 10) {
         throw new ProviderAuthError(this.providerId, 'NVIDIA API key invalid or too short');
       }
+
+      await axios.get(MODELS_PROBE_URL, {
+        headers: { Authorization: `Bearer ${credentials.apiKey}` },
+        timeout: 15000,
+      });
+
       return {
         isValid: true,
-        message: 'NVIDIA Cosmos API key verified successfully',
+        message: 'NVIDIA API key verified successfully against integrate.api.nvidia.com',
         latencyMs: Date.now() - start,
       };
     } catch (err: unknown) {
+      const msg = axios.isAxiosError(err)
+        ? (err.response?.data as { detail?: string; message?: string } | undefined)?.detail ||
+          err.message
+        : err instanceof Error
+          ? err.message
+          : 'Validation failed';
       return {
         isValid: false,
-        message: err instanceof Error ? err.message : 'Validation failed',
+        message: msg,
         latencyMs: Date.now() - start,
       };
     }
@@ -62,16 +78,41 @@ export class NvidiaVideoProviderAdapter implements VideoProviderAdapter {
     _idempotencyKey: string,
   ): Promise<ProviderGenerationAccepted> {
     const client = this.createClient(credentials);
+    const resolution = request.aspectRatio === '9:16' ? '480_9_16' : '480_16_9';
+    const fps = 24;
+    const duration = Math.min(Math.max(request.durationSeconds || 5, 1), 10);
+    const numFrames = Math.min(Math.max(duration * fps, 25), 121);
+
     try {
-      const response = await client.post<{ id?: string; request_id?: string }>(
-        '/video/nvidia/cosmos-1.0-generate-7b',
-        {
-          prompt: request.prompt,
-          negative_prompt: request.negativePrompt,
-          aspect_ratio: request.aspectRatio === '9:16' ? '9:16' : '16:9',
-          duration: request.durationSeconds || 5,
-        },
-      );
+      const response = await client.post<{
+        b64_video?: string;
+        id?: string;
+        request_id?: string;
+      }>('/cosmos/nvidia/cosmos3-nano', {
+        model_mode: request.imageUrl ? 'image2video' : 'text2video',
+        prompt: request.prompt,
+        ...(request.negativePrompt ? { negative_prompt: request.negativePrompt } : {}),
+        num_inference_steps: 35,
+        guidance_scale: 6,
+        flow_shift: 10,
+        fps,
+        resolution,
+        num_frames: numFrames,
+      });
+
+      if (response.data?.b64_video) {
+        const jobId = `nv-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+        const buffer = Buffer.from(response.data.b64_video, 'base64');
+        const s3Key = `providers/nvidia/${jobId}.mp4`;
+        const uploaded = await this.s3StorageService.uploadBuffer(s3Key, buffer, 'video/mp4');
+        this.logger.log(`Uploaded NVIDIA Cosmos3 Nano video to S3: ${s3Key}`);
+        return {
+          providerJobId: jobId,
+          status: 'succeeded',
+          videoUrl: uploaded.publicUrl,
+          estimatedDurationSeconds: 0,
+        };
+      }
 
       const providerJobId =
         response.data?.id || response.data?.request_id || `nv-job-${Date.now()}`;
@@ -79,7 +120,7 @@ export class NvidiaVideoProviderAdapter implements VideoProviderAdapter {
         providerJobId,
         status: 'queued',
         estimatedDurationSeconds: 45,
-        rawResponse: response.data,
+        rawResponse: response.data as Record<string, unknown>,
       };
     } catch (error: unknown) {
       this.handleAxiosError(error);
@@ -143,4 +184,3 @@ export class NvidiaVideoProviderAdapter implements VideoProviderAdapter {
     );
   }
 }
-

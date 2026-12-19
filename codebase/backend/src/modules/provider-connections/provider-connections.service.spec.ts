@@ -5,6 +5,7 @@ import { ProviderConnectionsService } from './provider-connections.service';
 import { ProviderConnectionsRepository } from './provider-connections.repository';
 import { ProvidersService } from '../providers/providers.service';
 import { EncryptionService } from '../../common/services/encryption.service';
+import { ProviderAdapterRegistry } from '../generation/adapters/provider-adapter.registry';
 import {
   ConnectionStatus,
   ProviderConnectionDocument,
@@ -15,6 +16,7 @@ describe('ProviderConnectionsService', () => {
   let repository: jest.Mocked<ProviderConnectionsRepository>;
   let encryptionService: jest.Mocked<EncryptionService>;
   let providersService: jest.Mocked<ProvidersService>;
+  let mockValidateCredentials: jest.Mock;
 
   const userId = new Types.ObjectId().toString();
   const connectionId = new Types.ObjectId().toString();
@@ -70,12 +72,26 @@ describe('ProviderConnectionsService', () => {
       findProviderById: jest.fn().mockResolvedValue({ providerId: 'runway' } as never),
     };
 
+    mockValidateCredentials = jest.fn().mockResolvedValue({
+      isValid: true,
+      message: 'Verified via live provider adapter',
+      latencyMs: 120,
+    });
+
+    const mockAdapterRegistry = {
+      getAdapter: jest.fn().mockReturnValue({
+        providerId: 'runway',
+        validateCredentials: mockValidateCredentials,
+      }),
+    };
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         ProviderConnectionsService,
         { provide: ProviderConnectionsRepository, useValue: mockRepo },
         { provide: EncryptionService, useValue: mockEncryption },
         { provide: ProvidersService, useValue: mockProviders },
+        { provide: ProviderAdapterRegistry, useValue: mockAdapterRegistry },
       ],
     }).compile();
 
@@ -114,11 +130,17 @@ describe('ProviderConnectionsService', () => {
   });
 
   describe('testConnection', () => {
-    it('decrypts key safely and updates status to VALID for working key', async () => {
+    it('delegates validation to provider adapter and updates status to VALID', async () => {
       const result = await service.testConnection(connectionId, userId);
       expect(encryptionService.decrypt).toHaveBeenCalled();
+      expect(mockValidateCredentials).toHaveBeenCalledWith({
+        apiKey: 'sk-runway-key-123456789',
+        baseUrl: undefined,
+        region: 'global',
+      });
       expect(result.isValid).toBe(true);
       expect(result.status).toBe(ConnectionStatus.VALID);
+      expect(result.latencyMs).toBe(120);
       expect(repository.updateByIdAndUser).toHaveBeenCalledWith(
         connectionId,
         userId,
@@ -126,11 +148,16 @@ describe('ProviderConnectionsService', () => {
       );
     });
 
-    it('marks connection INVALID if key contains invalid string', async () => {
-      encryptionService.decrypt.mockReturnValueOnce('sk-invalid-key');
+    it('marks connection INVALID when adapter rejects credentials', async () => {
+      mockValidateCredentials.mockResolvedValueOnce({
+        isValid: false,
+        message: 'Unauthorized',
+        latencyMs: 95,
+      });
       const result = await service.testConnection(connectionId, userId);
       expect(result.isValid).toBe(false);
       expect(result.status).toBe(ConnectionStatus.INVALID);
+      expect(result.message).toBe('Unauthorized');
     });
 
     it('throws NotFoundException if connection does not belong to user', async () => {

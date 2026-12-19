@@ -105,5 +105,17 @@ describe('AdminPage', () => {
     expect(screen.getByRole('heading', { name: /System Security Audit Trail/i })).toBeInTheDocument();
     expect(screen.getByText('admin@videoforge.ai')).toBeInTheDocument();
   });
+
+  it('shows error banner instead of demo data when admin API fails', async () => {
+    (adminApi.fetchAdminDashboard as jest.Mock).mockRejectedValueOnce(new Error('Forbidden'));
+
+    render(<AdminPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Forbidden')).toBeInTheDocument();
+    });
+    expect(screen.queryByText('Total Users')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Retry/i })).toBeInTheDocument();
+  });
 });
 

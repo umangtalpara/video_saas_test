@@ -93,29 +93,21 @@ export class SceneProcessorService {
         status: SceneStatus.GENERATING,
       });
 
-      const remoteVideoUrl = await this.pollUntilComplete(
-        adapter,
-        credentials,
-        accepted.providerJobId,
-      );
+      const remoteVideoUrl =
+        accepted.status === 'succeeded' && accepted.videoUrl
+          ? accepted.videoUrl
+          : await this.pollUntilComplete(
+              adapter,
+              credentials,
+              accepted.providerJobId,
+            );
 
-      // Download safely with SSRF protection
       const { buffer, contentType } = await this.safeDownloader.downloadVideoBuffer(remoteVideoUrl);
-      const mediaInfo = this.mediaInspector.inspectVideoBuffer(
-        buffer,
-        scene.plannedDurationSeconds,
-      );
+      const mediaInfo = this.mediaInspector.inspectVideoBufferWithFfprobe
+        ? await this.mediaInspector.inspectVideoBufferWithFfprobe(buffer, scene.plannedDurationSeconds)
+        : this.mediaInspector.inspectVideoBuffer(buffer, scene.plannedDurationSeconds);
 
-      // Upload to S3 with tenant isolation
-      const s3Result = await this.s3Storage.uploadSceneClip(
-        userId,
-        projectId,
-        sceneId,
-        buffer,
-        contentType,
-      );
-
-      // Record MediaAsset
+      const s3Result = await this.s3Storage.uploadSceneClip(userId, projectId, sceneId, buffer, contentType);
       await this.mediaRepository.create({
         userId: project.userId,
         projectId: project._id,

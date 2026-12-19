@@ -7,6 +7,7 @@ import { Types } from 'mongoose';
 import { ProviderConnectionsRepository } from './provider-connections.repository';
 import { ProvidersService } from '../providers/providers.service';
 import { EncryptionService } from '../../common/services/encryption.service';
+import { ProviderAdapterRegistry } from '../generation/adapters/provider-adapter.registry';
 import {
   ConnectionStatus,
   ProviderConnection,
@@ -23,6 +24,7 @@ export class ProviderConnectionsService {
     private readonly repository: ProviderConnectionsRepository,
     private readonly providersService: ProvidersService,
     private readonly encryptionService: EncryptionService,
+    private readonly adapterRegistry: ProviderAdapterRegistry,
   ) {}
 
   public async findAllForUser(
@@ -122,7 +124,6 @@ export class ProviderConnectionsService {
       throw new NotFoundException('Provider connection not found');
     }
 
-    const start = Date.now();
     let decryptedKey: string;
     try {
       decryptedKey = this.encryptionService.decrypt(connection.encryptedCredentials);
@@ -136,30 +137,31 @@ export class ProviderConnectionsService {
       throw new BadRequestException('Credential integrity check failed');
     }
 
-    // Key validity evaluation (format & simulation check without network leak)
-    const isValid = decryptedKey.length >= 8 && !decryptedKey.includes('invalid');
-    const latencyMs = Date.now() - start + 45; // simulated ping latency
+    const adapter = this.adapterRegistry.getAdapter(connection.providerId);
+    const result = await adapter.validateCredentials({
+      apiKey: decryptedKey,
+      baseUrl: connection.customBaseUrl || undefined,
+      region: connection.region || undefined,
+    });
 
     const now = new Date();
-    const newStatus = isValid ? ConnectionStatus.VALID : ConnectionStatus.INVALID;
-    const message = isValid
-      ? `Connection to '${connection.providerId}' verified successfully. Key is active.`
-      : `Connection test failed for '${connection.providerId}'. Key rejected by provider.`;
+    const newStatus = result.isValid ? ConnectionStatus.VALID : ConnectionStatus.INVALID;
 
     await this.repository.updateByIdAndUser(id, userId, {
       status: newStatus,
       lastTestedAt: now,
-      lastErrorCode: isValid ? '' : 'KEY_REJECTED',
-      lastErrorMessage: isValid ? '' : message,
+      ...(result.isValid ? { lastSuccessAt: now } : {}),
+      lastErrorCode: result.isValid ? '' : 'KEY_REJECTED',
+      lastErrorMessage: result.isValid ? '' : result.message,
     });
 
     return {
       connectionId: id,
       providerId: connection.providerId,
       status: newStatus,
-      isValid,
-      message,
-      latencyMs,
+      isValid: result.isValid,
+      message: result.message,
+      latencyMs: result.latencyMs,
       testedAt: now,
     };
   }
@@ -180,4 +182,3 @@ export class ProviderConnectionsService {
     };
   }
 }
-

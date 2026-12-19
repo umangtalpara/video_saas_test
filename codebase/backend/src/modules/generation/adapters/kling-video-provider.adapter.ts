@@ -12,10 +12,11 @@ import {
 import {
   ProviderAuthError,
   ProviderQuotaExhaustedError,
+  ProviderRateLimitError,
   ProviderServerError,
 } from './errors/provider-error';
 
-const DEFAULT_BASE_URL = 'https://api.klingai.com/v1';
+const DEFAULT_BASE_URL = 'https://api-singapore.klingai.com';
 
 @Injectable()
 export class KlingVideoProviderAdapter implements VideoProviderAdapter {
@@ -28,10 +29,10 @@ export class KlingVideoProviderAdapter implements VideoProviderAdapter {
         const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
         const now = Math.floor(Date.now() / 1000);
         const payload = Buffer.from(
-          JSON.stringify({ iss: ak, exp: now + 1800, nbf: now - 5 }),
+          JSON.stringify({ iss: ak.trim(), exp: now + 1800, nbf: now - 5 }),
         ).toString('base64url');
         const signature = crypto
-          .createHmac('sha256', sk)
+          .createHmac('sha256', sk.trim())
           .update(`${header}.${payload}`)
           .digest('base64url');
         return `Bearer ${header}.${payload}.${signature}`;
@@ -41,11 +42,10 @@ export class KlingVideoProviderAdapter implements VideoProviderAdapter {
   }
 
   private createClient(credentials: DecryptedCredentials) {
-    const auth = this.resolveAuthHeader(credentials.apiKey);
     return axios.create({
       baseURL: credentials.baseUrl || DEFAULT_BASE_URL,
       headers: {
-        Authorization: auth,
+        Authorization: this.resolveAuthHeader(credentials.apiKey),
         'Content-Type': 'application/json',
       },
       timeout: 30000,
@@ -58,8 +58,21 @@ export class KlingVideoProviderAdapter implements VideoProviderAdapter {
     const start = Date.now();
     try {
       if (!credentials.apiKey || credentials.apiKey.length < 8) {
-        throw new ProviderAuthError(this.providerId, 'Kling API credentials invalid');
+        throw new ProviderAuthError(this.providerId, 'Kling API credentials invalid or too short');
       }
+      const client = this.createClient(credentials);
+      const res = await client.get('/v1/videos/text2video/probe_invalid', {
+        validateStatus: (s: number) => s < 500,
+      });
+
+      if (res.status === 401 || res.status === 403) {
+        return {
+          isValid: false,
+          message: 'Kling AI credentials rejected (unauthorized)',
+          latencyMs: Date.now() - start,
+        };
+      }
+
       return {
         isValid: true,
         message: 'Kling AI credentials verified',
@@ -80,28 +93,54 @@ export class KlingVideoProviderAdapter implements VideoProviderAdapter {
     _idempotencyKey: string,
   ): Promise<ProviderGenerationAccepted> {
     const client = this.createClient(credentials);
-    try {
-      const response = await client.post<{ data?: { task_id?: string } }>(
-        '/videos/text2video',
-        {
-          model: request.modelId || 'kling-v1',
+    const model = request.modelId || 'kling-3.0';
+    const isLegacyModel = model.startsWith('kling-v1') || (credentials.baseUrl || '').includes('/v1');
+    const endpoint = isLegacyModel ? '/v1/videos/text2video' : `/text-to-video/${model}`;
+    const body = isLegacyModel
+      ? {
+          model_name: model,
           prompt: request.prompt,
+          ...(request.negativePrompt ? { negative_prompt: request.negativePrompt } : {}),
           aspect_ratio: request.aspectRatio === '9:16' ? '9:16' : '16:9',
           duration: String(request.durationSeconds || 5),
-        },
-      );
+        }
+      : {
+          prompt: request.prompt,
+          ...(request.negativePrompt ? { negative_prompt: request.negativePrompt } : {}),
+          settings: {
+            resolution: request.resolution || '1080p',
+            aspect_ratio: request.aspectRatio === '9:16' ? '9:16' : '16:9',
+            duration: request.durationSeconds || 5,
+          },
+        };
+
+    try {
+      const response = await client.post<{
+        task_id?: string;
+        id?: string;
+        data?: { task_id?: string };
+      }>(endpoint, body);
+
+      const taskId = response.data?.data?.task_id || response.data?.task_id || response.data?.id;
+      if (!taskId) {
+        throw new ProviderServerError(this.providerId, 'Missing task_id in Kling AI response');
+      }
 
       return {
-        providerJobId: response.data?.data?.task_id || `kling-${Date.now()}`,
+        providerJobId: taskId,
         status: 'queued',
         estimatedDurationSeconds: 60,
       };
     } catch (error: unknown) {
+      if (error instanceof ProviderServerError) throw error;
       if (axios.isAxiosError(error)) {
         const err = error as AxiosError<{ message?: string }>;
-        if (err.response?.status === 401) throw new ProviderAuthError(this.providerId, 'Kling unauthorized');
-        if (err.response?.status === 402) throw new ProviderQuotaExhaustedError(this.providerId, 'Kling credits exhausted');
-        throw new ProviderServerError(this.providerId, err.message);
+        const msg = err.response?.data?.message || err.message;
+        const status = err.response?.status;
+        if (status === 401 || status === 403) throw new ProviderAuthError(this.providerId, msg);
+        if (status === 402) throw new ProviderQuotaExhaustedError(this.providerId, msg);
+        if (status === 429) throw new ProviderRateLimitError(this.providerId, msg);
+        throw new ProviderServerError(this.providerId, msg);
       }
       throw new ProviderServerError(this.providerId, 'Kling request failed');
     }
@@ -114,21 +153,23 @@ export class KlingVideoProviderAdapter implements VideoProviderAdapter {
     const client = this.createClient(credentials);
     try {
       const response = await client.get<{
+        status?: string;
+        video_url?: string;
         data?: {
           task_status?: string;
           task_status_msg?: string;
           task_result?: { videos?: Array<{ url: string }> };
         };
-      }>(`/videos/text2video/${providerJobId}`);
+      }>(`/v1/videos/text2video/${providerJobId}`);
 
       const data = response.data?.data;
-      const status = (data?.task_status || '').toLowerCase();
+      const status = (data?.task_status || response.data?.status || '').toLowerCase();
 
-      if (status === 'succeed' || status === 'success') {
+      if (status === 'succeed' || status === 'success' || status === 'completed') {
         return {
           providerJobId,
           status: 'succeeded',
-          videoUrl: data?.task_result?.videos?.[0]?.url || null,
+          videoUrl: data?.task_result?.videos?.[0]?.url || response.data?.video_url || null,
           completedAt: new Date(),
         };
       }
@@ -153,4 +194,3 @@ export class KlingVideoProviderAdapter implements VideoProviderAdapter {
     }
   }
 }
-

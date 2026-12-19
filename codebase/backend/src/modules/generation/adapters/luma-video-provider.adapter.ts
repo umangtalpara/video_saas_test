@@ -11,6 +11,7 @@ import {
 import {
   ProviderAuthError,
   ProviderQuotaExhaustedError,
+  ProviderRateLimitError,
   ProviderServerError,
 } from './errors/provider-error';
 
@@ -39,15 +40,23 @@ export class LumaVideoProviderAdapter implements VideoProviderAdapter {
       if (!credentials.apiKey || credentials.apiKey.length < 8) {
         throw new ProviderAuthError(this.providerId, 'Luma API key invalid');
       }
+      const client = this.createClient(credentials);
+      await client.get('/generations?limit=1');
       return {
         isValid: true,
         message: 'Luma AI credentials verified',
         latencyMs: Date.now() - start,
       };
     } catch (err: unknown) {
+      const msg = axios.isAxiosError(err)
+        ? (err.response?.data as { detail?: string; message?: string } | undefined)?.detail ||
+          err.message
+        : err instanceof Error
+          ? err.message
+          : 'Validation failed';
       return {
         isValid: false,
-        message: err instanceof Error ? err.message : 'Validation failed',
+        message: msg,
         latencyMs: Date.now() - start,
       };
     }
@@ -60,25 +69,32 @@ export class LumaVideoProviderAdapter implements VideoProviderAdapter {
   ): Promise<ProviderGenerationAccepted> {
     const client = this.createClient(credentials);
     try {
-      const response = await client.post<{ id?: string }>(
-        '/generations',
-        {
-          prompt: request.prompt,
-          aspect_ratio: request.aspectRatio === '9:16' ? '9:16' : '16:9',
-        },
-      );
+      const response = await client.post<{ id?: string }>('/generations', {
+        prompt: request.prompt,
+        aspect_ratio: request.aspectRatio === '9:16' ? '9:16' : '16:9',
+        ...(request.modelId ? { model: request.modelId } : {}),
+        ...(request.resolution ? { resolution: request.resolution } : {}),
+      });
+
+      if (!response.data?.id) {
+        throw new ProviderServerError(this.providerId, 'Missing generation id in Luma response');
+      }
 
       return {
-        providerJobId: response.data?.id || `luma-${Date.now()}`,
+        providerJobId: response.data.id,
         status: 'queued',
         estimatedDurationSeconds: 45,
       };
     } catch (error: unknown) {
+      if (error instanceof ProviderServerError) throw error;
       if (axios.isAxiosError(error)) {
         const err = error as AxiosError<{ message?: string; detail?: string }>;
         const msg = err.response?.data?.message || err.response?.data?.detail || err.message;
-        if (err.response?.status === 401) throw new ProviderAuthError(this.providerId, msg);
+        if (err.response?.status === 401 || err.response?.status === 403) {
+          throw new ProviderAuthError(this.providerId, msg);
+        }
         if (err.response?.status === 402) throw new ProviderQuotaExhaustedError(this.providerId, msg);
+        if (err.response?.status === 429) throw new ProviderRateLimitError(this.providerId, msg);
         throw new ProviderServerError(this.providerId, msg);
       }
       throw new ProviderServerError(this.providerId, 'Luma generation request failed');
@@ -127,4 +143,3 @@ export class LumaVideoProviderAdapter implements VideoProviderAdapter {
     }
   }
 }
-

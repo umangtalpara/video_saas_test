@@ -100,12 +100,13 @@ export class WanVideoProviderAdapter implements VideoProviderAdapter {
         output?: { task_id?: string; task_status?: string };
         request_id?: string;
       }>(
-        '/services/aigc/video-generation/generation',
+        '/services/aigc/video-generation/video-synthesis',
         {
           model,
           input: {
             prompt: request.prompt,
-            negative_prompt: request.negativePrompt,
+            ...(request.negativePrompt ? { negative_prompt: request.negativePrompt } : {}),
+            ...(request.imageUrl ? { img_url: request.imageUrl } : {}),
           },
           parameters: {
             size,

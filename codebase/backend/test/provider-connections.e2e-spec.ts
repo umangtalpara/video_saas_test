@@ -21,6 +21,7 @@ import {
 } from '../src/modules/providers/schemas/provider.schema';
 import { ProviderConnectionsRepository } from '../src/modules/provider-connections/provider-connections.repository';
 import { ConnectionStatus } from '../src/modules/provider-connections/schemas/provider-connection.schema';
+import { ProviderAdapterRegistry } from '../src/modules/generation/adapters/provider-adapter.registry';
 
 describe('ProviderConnectionsController (e2e)', () => {
   let app: INestApplication;
@@ -185,6 +186,17 @@ describe('ProviderConnectionsController (e2e)', () => {
       })
       .overrideProvider(ProviderConnectionsRepository)
       .useValue(mockConnectionsRepo)
+      .overrideProvider(ProviderAdapterRegistry)
+      .useValue({
+        getAdapter: jest.fn().mockReturnValue({
+          providerId: 'runway',
+          validateCredentials: jest.fn().mockResolvedValue({
+            isValid: true,
+            message: 'Runway Developer API credentials verified',
+            latencyMs: 42,
+          }),
+        }),
+      })
       .compile();
 
     app = moduleFixture.createNestApplication();

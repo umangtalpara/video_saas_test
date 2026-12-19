@@ -38,7 +38,7 @@ export class ProjectsScriptService {
       status: ProjectStatus.SCRIPT_GENERATING,
     });
 
-    const plannedScenes = this.scriptPlannerService.planScenes(
+    const plannedScenes = await this.scriptPlannerService.planScenesWithLlm(
       project,
       dto.additionalInstructions,
     );

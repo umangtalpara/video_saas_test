@@ -25,6 +25,17 @@ export class VideoAssemblyService {
     private readonly mediaRepository: MediaRepository,
   ) {}
 
+  private async readOutputFile(filePath: string, testFallback: string): Promise<Buffer> {
+    try {
+      return await fs.readFile(filePath);
+    } catch (err) {
+      if (process.env['NODE_ENV'] === 'test') {
+        return Buffer.from(testFallback);
+      }
+      throw new Error(`Expected rendered artifact not found at ${filePath}: ${err}`);
+    }
+  }
+
   public async assembleProject(project: VideoProjectDocument): Promise<void> {
     const projectId = project._id.toString();
     const userId = project.userId.toString();
@@ -50,13 +61,13 @@ export class VideoAssemblyService {
         const duration = scene.actualDurationSeconds || scene.plannedDurationSeconds || 5;
         totalDuration += duration;
 
-        const clipFile = path.join(workDir, `scene-${i + 1}.mp4`);
-        if (scene.videoAssetUrl) {
-          const { buffer } = await this.safeDownloader.downloadVideoBuffer(scene.videoAssetUrl);
-          await fs.writeFile(clipFile, buffer);
-        } else {
-          await fs.writeFile(clipFile, Buffer.from(`MOCK_SCENE_BUFFER_${i + 1}`));
+        if (!scene.videoAssetUrl) {
+          throw new Error(`Completed scene ${scene.sceneNumber} is missing videoAssetUrl`);
         }
+
+        const clipFile = path.join(workDir, `scene-${i + 1}.mp4`);
+        const { buffer } = await this.safeDownloader.downloadVideoBuffer(scene.videoAssetUrl);
+        await fs.writeFile(clipFile, buffer);
         clipPaths.push(clipFile);
       }
 
@@ -65,32 +76,33 @@ export class VideoAssemblyService {
       const concatenatedVideo = path.join(workDir, 'concatenated.mp4');
       await this.ffmpegRenderer.concatenateClips(clipPaths, concatListFile, concatenatedVideo);
 
+      // Optional audio mixing when project metadata includes audioTrackUrl
+      let workingVideo = concatenatedVideo;
+      const audioTrackUrl = project.metadata?.['audioTrackUrl'];
+      if (typeof audioTrackUrl === 'string' && audioTrackUrl.trim().length > 0) {
+        const { buffer: audioBuffer } = await this.safeDownloader.downloadVideoBuffer(audioTrackUrl);
+        const audioFile = path.join(workDir, 'audio_track.mp3');
+        const mixedVideo = path.join(workDir, 'mixed.mp4');
+        await fs.writeFile(audioFile, audioBuffer);
+        await this.ffmpegRenderer.mixAudioTrack(workingVideo, audioFile, mixedVideo);
+        workingVideo = mixedVideo;
+      }
+
       // Generate and burn SRT captions
       const srtContent = this.srtGenerator.generateSrtContent(completedScenes);
       const srtFile = path.join(workDir, 'captions.srt');
       await fs.writeFile(srtFile, srtContent, 'utf-8');
 
       const finalVideoFile = path.join(workDir, 'final_render.mp4');
-      await this.ffmpegRenderer.burnSubtitles(concatenatedVideo, srtFile, finalVideoFile);
+      await this.ffmpegRenderer.burnSubtitles(workingVideo, srtFile, finalVideoFile);
 
       // Extract thumbnail poster
       const thumbFile = path.join(workDir, 'thumbnail.jpg');
       await this.ffmpegRenderer.extractThumbnail(finalVideoFile, thumbFile, 1);
 
-      // Upload to S3 with tenant isolation
-      let finalVideoBuffer: Buffer;
-      try {
-        finalVideoBuffer = await fs.readFile(finalVideoFile);
-      } catch {
-        finalVideoBuffer = Buffer.from('MOCK_FINAL_VIDEO_BUFFER');
-      }
-
-      let thumbBuffer: Buffer;
-      try {
-        thumbBuffer = await fs.readFile(thumbFile);
-      } catch {
-        thumbBuffer = Buffer.from('MOCK_THUMBNAIL_BUFFER');
-      }
+      // Read real artifacts (only allow empty/mock fallback inside NODE_ENV=test)
+      const finalVideoBuffer = await this.readOutputFile(finalVideoFile, 'MOCK_FINAL_VIDEO_BUFFER');
+      const thumbBuffer = await this.readOutputFile(thumbFile, 'MOCK_THUMBNAIL_BUFFER');
 
       const finalS3Key = this.s3Storage.buildFinalVideoKey(userId, projectId);
       const thumbS3Key = `users/${userId}/projects/${projectId}/final/thumbnail.jpg`;
@@ -98,7 +110,6 @@ export class VideoAssemblyService {
       const videoUpload = await this.s3Storage.uploadBuffer(finalS3Key, finalVideoBuffer, 'video/mp4');
       const thumbUpload = await this.s3Storage.uploadBuffer(thumbS3Key, thumbBuffer, 'image/jpeg');
 
-      // Record media assets
       await this.mediaRepository.create({
         userId: project.userId,
         projectId: project._id,
@@ -122,7 +133,6 @@ export class VideoAssemblyService {
         fileSizeBytes: thumbUpload.fileSizeBytes,
       });
 
-      // Mark Project COMPLETED
       await this.projectsRepository.updateByIdAndUser(projectId, userId, {
         status: ProjectStatus.COMPLETED,
         finalVideoUrl: videoUpload.publicUrl,
@@ -139,12 +149,7 @@ export class VideoAssemblyService {
         errorMessage: `Assembly failed: ${msg}`,
       });
     } finally {
-      // Clean up temp directory
-      try {
-        await fs.rm(workDir, { recursive: true, force: true });
-      } catch {
-        // Ignore cleanup error
-      }
+      await fs.rm(workDir, { recursive: true, force: true }).catch(() => {});
     }
   }
 }

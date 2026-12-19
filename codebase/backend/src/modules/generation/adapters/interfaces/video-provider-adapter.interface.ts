@@ -26,7 +26,8 @@ export interface VideoGenerationRequest {
 
 export interface ProviderGenerationAccepted {
   providerJobId: string;
-  status: 'queued' | 'processing';
+  status: 'queued' | 'processing' | 'succeeded';
+  videoUrl?: string | null;
   estimatedDurationSeconds?: number;
   rawResponse?: Record<string, unknown>;
 }
