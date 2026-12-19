@@ -93,12 +93,18 @@ export class KlingVideoProviderAdapter implements VideoProviderAdapter {
     _idempotencyKey: string,
   ): Promise<ProviderGenerationAccepted> {
     const client = this.createClient(credentials);
-    const model = request.modelId || 'kling-3.0';
-    const isLegacyModel = model.startsWith('kling-v1') || (credentials.baseUrl || '').includes('/v1');
+    const rawModel = request.modelId || 'kling-3.0';
+    const isLegacyModel = rawModel.startsWith('kling-v1') || (credentials.baseUrl || '').includes('/v1');
+    const legacyMode = rawModel.includes('pro') ? 'pro' : 'std';
+    const model =
+      rawModel === 'kling-v1-standard' || rawModel === 'kling-v1-pro' || rawModel === 'kling-v1.5'
+        ? 'kling-v1'
+        : rawModel;
     const endpoint = isLegacyModel ? '/v1/videos/text2video' : `/text-to-video/${model}`;
     const body = isLegacyModel
       ? {
           model_name: model,
+          mode: legacyMode,
           prompt: request.prompt,
           ...(request.negativePrompt ? { negative_prompt: request.negativePrompt } : {}),
           aspect_ratio: request.aspectRatio === '9:16' ? '9:16' : '16:9',

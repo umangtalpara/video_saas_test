@@ -82,13 +82,20 @@ export class NvidiaVideoProviderAdapter implements VideoProviderAdapter {
     const fps = 24;
     const duration = Math.min(Math.max(request.durationSeconds || 5, 1), 10);
     const numFrames = Math.min(Math.max(duration * fps, 25), 121);
+    const modelSlug =
+      !request.modelId ||
+      request.modelId === 'cosmos-3-nano' ||
+      request.modelId === 'cosmos3-nano' ||
+      request.modelId === 'cosmos-1.0-generate-7b'
+        ? 'cosmos3-nano'
+        : request.modelId;
 
     try {
       const response = await client.post<{
         b64_video?: string;
         id?: string;
         request_id?: string;
-      }>('/cosmos/nvidia/cosmos3-nano', {
+      }>(`/cosmos/nvidia/${modelSlug}`, {
         model_mode: request.imageUrl ? 'image2video' : 'text2video',
         prompt: request.prompt,
         ...(request.negativePrompt ? { negative_prompt: request.negativePrompt } : {}),
