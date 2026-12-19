@@ -10,9 +10,10 @@ import {
   LayoutDashboard,
   LogOut,
   Settings,
+  Shield,
+  ShieldCheck,
   Sparkles,
   Video,
-  Shield,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { useAuthStore } from '../../stores/auth-store';
@@ -31,6 +32,7 @@ const navItems: NavItem[] = [
   { title: 'My Videos', href: '/videos', icon: Film },
   { title: 'Providers', href: '/providers', icon: Video },
   { title: 'Usage & Quota', href: '/usage', icon: BarChart3 },
+  { title: 'Limits & Safety', href: '/settings/limits', icon: ShieldCheck },
   { title: 'API Keys (BYOK)', href: '/settings/providers', icon: Key },
   { title: 'Profile Settings', href: '/settings/profile', icon: Settings },
   { title: 'Admin Console', href: '/admin', icon: Shield, adminOnly: true },

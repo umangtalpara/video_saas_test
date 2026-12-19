@@ -51,7 +51,13 @@ export default function LimitsSettingsPage(): React.JSX.Element {
     try {
       setSaving(true);
       setMessage(null);
-      await updateUserLimits(limits);
+      await updateUserLimits({
+        dailyJobCap: limits.dailyJobCap,
+        monthlyJobCap: limits.monthlyJobCap,
+        maxCostPerProjectUsd: limits.maxCostPerProjectUsd,
+        blockPaidProviders: limits.blockPaidProviders,
+        allowedProviders: limits.allowedProviders || [],
+      });
       setMessage({ type: 'success', text: 'Safety limits updated successfully.' });
     } catch (err: unknown) {
       setMessage({ type: 'error', text: err instanceof Error ? err.message : 'Failed to update limits' });

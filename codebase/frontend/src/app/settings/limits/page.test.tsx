@@ -49,7 +49,15 @@ describe('LimitsSettingsPage', () => {
     expect(screen.getByRole('button', { name: /Hugging Face/i })).toBeInTheDocument();
   });
 
-  it('updates limits when submitted', async () => {
+  it('updates limits when submitted without Mongoose metadata fields', async () => {
+    (usageApi.fetchUserLimits as jest.Mock).mockResolvedValueOnce({
+      _id: 'mongo-id-1',
+      userId: 'user-1',
+      __v: 0,
+      createdAt: '2026-12-19T00:00:00.000Z',
+      updatedAt: '2026-12-19T00:00:00.000Z',
+      ...mockLimits,
+    });
     render(<LimitsSettingsPage />);
 
     await waitFor(() => {
@@ -63,11 +71,13 @@ describe('LimitsSettingsPage', () => {
     fireEvent.click(submitBtn);
 
     await waitFor(() => {
-      expect(usageApi.updateUserLimits).toHaveBeenCalledWith(
-        expect.objectContaining({
-          dailyJobCap: 45,
-        }),
-      );
+      expect(usageApi.updateUserLimits).toHaveBeenCalledWith({
+        dailyJobCap: 45,
+        monthlyJobCap: 300,
+        maxCostPerProjectUsd: 15.0,
+        blockPaidProviders: true,
+        allowedProviders: ['wan', 'mock'],
+      });
       expect(screen.getByText(/Safety limits updated successfully/i)).toBeInTheDocument();
     });
   });
