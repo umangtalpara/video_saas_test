@@ -6,6 +6,7 @@ import {
   approveProjectScript,
   fetchProject,
   generateProjectScript,
+  startGeneration,
   updateProjectScript,
 } from '../../../../lib/api/projects';
 import { UpdateSceneItemInput, VideoProject } from '../../../../types/projects';
@@ -161,15 +162,20 @@ export default function EditScriptPage(): React.JSX.Element {
       await updateProjectScript(projectId, scenes);
       const updated = await approveProjectScript(projectId);
       setProject(updated);
+      await startGeneration(projectId);
       setToast({
         type: 'success',
-        message: 'Script approved! Video generation queued.',
+        message: 'Script approved and video generation started!',
       });
       setTimeout(() => {
         router.push(`/videos/${projectId}`);
-      }, 1000);
+      }, 600);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to approve script');
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Failed to approve script or start generation',
+      );
       setApproving(false);
     }
   };

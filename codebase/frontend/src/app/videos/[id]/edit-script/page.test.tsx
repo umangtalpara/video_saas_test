@@ -63,6 +63,11 @@ describe('EditScriptPage', () => {
       status: 'queued',
       scriptApproved: true,
     });
+    (projectsApi.startGeneration as jest.Mock).mockResolvedValue({
+      message: 'Video generation queued successfully',
+      projectId: 'proj-123',
+      status: 'queued',
+    });
   });
 
   it('renders project title and scenes', async () => {
@@ -108,6 +113,7 @@ describe('EditScriptPage', () => {
         expect.any(Array),
       );
       expect(projectsApi.approveProjectScript).toHaveBeenCalledWith('proj-123');
+      expect(projectsApi.startGeneration).toHaveBeenCalledWith('proj-123');
     });
   });
 });

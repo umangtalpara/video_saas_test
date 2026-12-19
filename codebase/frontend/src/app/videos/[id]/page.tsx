@@ -362,7 +362,11 @@ export default function ProjectDetailsPage(): React.JSX.Element {
               </button>
             ) : null}
 
-            {project.status === 'awaiting_approval' || (project.status === 'draft' && project.scriptApproved) ? (
+            {project.status === 'awaiting_approval' ||
+            (project.status === 'draft' && project.scriptApproved) ||
+            (project.status === 'queued' &&
+              (genStatus?.scenes ?? project.scenes ?? []).length > 0 &&
+              (genStatus?.scenes ?? project.scenes ?? []).every((s) => s.status === 'draft')) ? (
               <button
                 onClick={handleStartGeneration}
                 disabled={actionLoading}
@@ -386,6 +390,29 @@ export default function ProjectDetailsPage(): React.JSX.Element {
       </header>
 
       <main className="mx-auto max-w-7xl px-6 py-8">
+        {/* Stuck Queued-with-Draft-Scenes Warning Banner */}
+        {project.status === 'queued' &&
+          (genStatus?.scenes ?? project.scenes ?? []).length > 0 &&
+          (genStatus?.scenes ?? project.scenes ?? []).every((s) => s.status === 'draft') && (
+            <section className="mb-6 rounded-xl border border-amber-500/40 bg-amber-950/30 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold text-amber-200">
+                  Scenes are still in draft — generation has not been dispatched
+                </h3>
+                <p className="text-xs text-amber-300/80 mt-0.5">
+                  Click &ldquo;Start Video Generation&rdquo; to enqueue all scenes and begin rendering with your connected provider key.
+                </p>
+              </div>
+              <button
+                onClick={handleStartGeneration}
+                disabled={actionLoading}
+                className="rounded-lg bg-amber-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-400 transition disabled:opacity-50 shrink-0"
+              >
+                {actionLoading ? 'Starting...' : 'Start Video Generation'}
+              </button>
+            </section>
+          )}
+
         {/* Render Progress State Banner */}
         {project.status === 'rendering' && (
           <section className="mb-8 rounded-2xl border border-purple-500/30 bg-purple-950/30 p-6 shadow-xl backdrop-blur">

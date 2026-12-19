@@ -47,6 +47,16 @@ apiClient.interceptors.request.use(
 apiClient.interceptors.response.use(
   (response) => response,
   async (error: AxiosError) => {
+    const responseData = error.response?.data as
+      | { message?: string | string[]; error?: string }
+      | undefined;
+    const serverMessage = Array.isArray(responseData?.message)
+      ? responseData.message.join(', ')
+      : responseData?.message || responseData?.error;
+    if (serverMessage && typeof serverMessage === 'string') {
+      error.message = serverMessage;
+    }
+
     const originalRequest = error.config as InternalAxiosRequestConfig & {
       _retry?: boolean;
     };
