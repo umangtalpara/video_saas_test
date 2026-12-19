@@ -1,34 +1,57 @@
-import {
-  BadRequestException,
-  ForbiddenException,
-  Injectable,
-  Logger,
-} from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Optional } from '@nestjs/common';
 import { Types } from 'mongoose';
 import { UsageRepository } from './usage.repository';
-import {
-  ProviderUsageDocument,
-  UsageOperation,
-  UsageStatus,
-} from './schemas/provider-usage.schema';
+import { ProvidersRepository } from '../providers/providers.repository';
+import { SEED_PROVIDERS } from '../providers/providers.seed';
+import { BillingClassification } from '../providers/schemas/provider.schema';
+import { ProviderUsageDocument, UsageOperation, UsageStatus } from './schemas/provider-usage.schema';
 import { UserLimitsDocument } from './schemas/user-limits.schema';
 import { UpdateLimitsDto } from './dto/update-limits.dto';
 import { VideoProjectDocument } from '../projects/schemas/project.schema';
 
+function isPaidClassification(classification?: BillingClassification): boolean {
+  return (
+    classification === BillingClassification.PAID ||
+    classification === BillingClassification.UNKNOWN ||
+    classification === BillingClassification.USER_MANAGED
+  );
+}
+
 @Injectable()
 export class UsageService {
-  private readonly logger = new Logger(UsageService.name);
+  constructor(
+    private readonly usageRepo: UsageRepository,
+    @Optional() private readonly providersRepo?: ProvidersRepository,
+  ) {}
 
-  constructor(private readonly usageRepo: UsageRepository) {}
+  public estimateCost(providerId: string, durationSeconds: number = 5, modelId?: string): { costUsd: number; isPaid: boolean } {
+    if (!providerId || providerId === 'mock') return { costUsd: 0.0, isPaid: false };
+    const seed = SEED_PROVIDERS.find((p) => p.provider.providerId === providerId);
+    if (!seed) return { costUsd: Number((durationSeconds * 0.05).toFixed(3)), isPaid: true };
+    const isPaid = isPaidClassification(seed.provider.billingClassification);
+    const model = modelId ? seed.models.find((m) => m.modelId === modelId) : seed.models[0];
+    const ratePerSec = model?.estimatedCostPerSecond ?? (isPaid ? 0.05 : 0);
+    return { costUsd: Number((durationSeconds * ratePerSec).toFixed(3)), isPaid };
+  }
 
-  public estimateCost(providerId: string, durationSeconds: number = 5): { costUsd: number; isPaid: boolean } {
-    if (providerId === 'runway') {
-      return { costUsd: Number((durationSeconds * 0.05).toFixed(3)), isPaid: true };
-    }
-    if (providerId === 'wan') {
-      return { costUsd: Number((durationSeconds * 0.02).toFixed(3)), isPaid: false };
-    }
-    return { costUsd: 0.0, isPaid: false };
+  private async resolveProviderPricing(
+    providerId: string,
+    modelId: string | undefined,
+    durationSeconds: number,
+  ): Promise<{ costUsd: number; isPaid: boolean; isEnabled: boolean; isMaintenance: boolean }> {
+    if (!providerId || providerId === 'mock') return { costUsd: 0, isPaid: false, isEnabled: true, isMaintenance: false };
+    const fallback = this.estimateCost(providerId, durationSeconds, modelId);
+    if (!this.providersRepo) return { ...fallback, isEnabled: true, isMaintenance: false };
+    const provider = await this.providersRepo.findProviderById(providerId);
+    if (!provider) return { ...fallback, isEnabled: true, isMaintenance: false };
+    const dbModel = modelId ? await this.providersRepo.findModel(providerId, modelId) : null;
+    const costUsd = dbModel ? Number((durationSeconds * dbModel.estimatedCostPerSecond).toFixed(3)) : fallback.costUsd;
+    return {
+      costUsd,
+      isPaid: isPaidClassification(provider.billingClassification),
+      isEnabled: provider.isEnabled !== false,
+      isMaintenance: provider.isMaintenance === true,
+    };
   }
 
   public async recordProviderCall(params: {
@@ -44,7 +67,11 @@ export class UsageService {
     errorMessage?: string;
     metadata?: Record<string, unknown>;
   }): Promise<ProviderUsageDocument> {
-    const { costUsd, isPaid } = this.estimateCost(params.providerId, params.durationSeconds);
+    const { costUsd, isPaid } = await this.resolveProviderPricing(
+      params.providerId,
+      params.modelId,
+      params.durationSeconds,
+    );
 
     return this.usageRepo.createUsage({
       userId: new Types.ObjectId(params.userId),
@@ -91,18 +118,15 @@ export class UsageService {
     providerBreakdown: Array<{ providerId: string; totalUnits: number; totalCost: number; callCount: number }>;
   }> {
     const limits = await this.getEffectiveLimits(userId);
-
     const now = new Date();
     const startOfDay = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
     const startOfMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-
     const [jobsToday, jobsThisMonth, totalCostUsd, providerBreakdown] = await Promise.all([
       this.usageRepo.countByUserAndPeriod(userId, startOfDay),
       this.usageRepo.countByUserAndPeriod(userId, startOfMonth),
       this.usageRepo.sumCostByUserAndPeriod(userId, startOfMonth),
       this.usageRepo.aggregateByUserAndProvider(userId),
     ]);
-
     return {
       jobsToday,
       jobsThisMonth,
@@ -120,46 +144,39 @@ export class UsageService {
   ): Promise<void> {
     const limits = await this.getEffectiveLimits(userId);
     const providerId = project.providerId || 'mock';
+    const { costUsd, isPaid, isEnabled, isMaintenance } = await this.resolveProviderPricing(
+      providerId,
+      project.modelId,
+      project.targetDurationSeconds || 10,
+    );
 
-    // 1. Check Paid Provider Block
-    const { costUsd, isPaid } = this.estimateCost(providerId, project.targetDurationSeconds || 10);
+    if (!isEnabled || isMaintenance) {
+      throw new ForbiddenException(
+        `Provider "${providerId}" is currently disabled or under maintenance by the platform administrator.`,
+      );
+    }
     if (isPaid && limits.blockPaidProviders) {
       throw new ForbiddenException(
         `Provider "${providerId}" requires paid credits. Generation is blocked by strict free-only setting.`,
       );
     }
-
-    // 2. Check Allowed Providers whitelist
-    if (limits.allowedProviders && limits.allowedProviders.length > 0) {
-      if (!limits.allowedProviders.includes(providerId)) {
-        throw new ForbiddenException(`Provider "${providerId}" is not in your allowed providers list.`);
-      }
+    if (limits.allowedProviders?.length && !limits.allowedProviders.includes(providerId)) {
+      throw new ForbiddenException(`Provider "${providerId}" is not in your allowed providers list.`);
     }
-
-    // 3. Check Cost ceiling
     if (costUsd > limits.maxCostPerProjectUsd) {
       throw new BadRequestException(
         `Estimated project cost ($${costUsd.toFixed(2)}) exceeds maximum allowed project limit ($${limits.maxCostPerProjectUsd.toFixed(2)}).`,
       );
     }
 
-    // 4. Check Daily Cap
     const now = new Date();
     const startOfDay = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-    const jobsToday = await this.usageRepo.countByUserAndPeriod(userId, startOfDay);
-    if (jobsToday >= limits.dailyJobCap) {
-      throw new ForbiddenException(
-        `Daily generation limit reached (${jobsToday}/${limits.dailyJobCap} jobs). Resets at midnight UTC.`,
-      );
+    if ((await this.usageRepo.countByUserAndPeriod(userId, startOfDay)) >= limits.dailyJobCap) {
+      throw new ForbiddenException(`Daily generation limit reached (${limits.dailyJobCap} jobs). Resets at midnight UTC.`);
     }
-
-    // 5. Check Monthly Cap
     const startOfMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-    const jobsThisMonth = await this.usageRepo.countByUserAndPeriod(userId, startOfMonth);
-    if (jobsThisMonth >= limits.monthlyJobCap) {
-      throw new ForbiddenException(
-        `Monthly generation limit reached (${jobsThisMonth}/${limits.monthlyJobCap} jobs).`,
-      );
+    if ((await this.usageRepo.countByUserAndPeriod(userId, startOfMonth)) >= limits.monthlyJobCap) {
+      throw new ForbiddenException(`Monthly generation limit reached (${limits.monthlyJobCap} jobs).`);
     }
   }
 
@@ -167,4 +184,3 @@ export class UsageService {
     return this.usageRepo.findByUser(userId, limit, skip);
   }
 }
-

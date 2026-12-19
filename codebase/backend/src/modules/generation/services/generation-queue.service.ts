@@ -1,11 +1,14 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
 import { ProjectsRepository } from '../../projects/projects.repository';
+import { ProvidersRepository } from '../../providers/providers.repository';
 import { SceneProcessorService } from './scene-processor.service';
 import { ProjectStatus } from '../../projects/schemas/project.schema';
 import { SceneStatus } from '../../projects/schemas/scene.schema';
@@ -21,7 +24,20 @@ export class GenerationQueueService {
   constructor(
     private readonly projectsRepository: ProjectsRepository,
     private readonly sceneProcessor: SceneProcessorService,
-  ) { }
+    @Optional() private readonly providersRepository?: ProvidersRepository,
+  ) {}
+
+  private async assertProviderEnabled(providerId?: string): Promise<void> {
+    if (!providerId || providerId === 'mock' || !this.providersRepository) {
+      return;
+    }
+    const provider = await this.providersRepository.findProviderById(providerId);
+    if (provider && (!provider.isEnabled || provider.isMaintenance)) {
+      throw new ForbiddenException(
+        `Provider "${providerId}" is currently disabled or under maintenance by the platform administrator.`,
+      );
+    }
+  }
 
   public getQueueStats(): { activeCount: number; maxConcurrency: number } {
     return {
@@ -33,6 +49,8 @@ export class GenerationQueueService {
   public async startProjectGeneration(projectId: string, userId: string): Promise<void> {
     const project = await this.projectsRepository.findByIdAndUser(projectId, userId);
     if (!project) throw new NotFoundException('Project not found');
+
+    await this.assertProviderEnabled(project.providerId);
 
     const scenes = await this.projectsRepository.findScenesForProject(projectId);
     if (scenes.length === 0) {
@@ -66,6 +84,8 @@ export class GenerationQueueService {
     const scenes = await this.projectsRepository.findScenesForProject(projectId);
     const scene = scenes.find((s) => s._id.toString() === sceneId);
     if (!scene) throw new NotFoundException('Scene not found in project');
+
+    await this.assertProviderEnabled(scene.providerId || project.providerId);
 
     await this.projectsRepository.updateScene(sceneId, projectId, userId, {
       status: SceneStatus.QUEUED,
@@ -116,7 +136,6 @@ export class GenerationQueueService {
     try {
       if (this.activeSceneIds.size >= MAX_CONCURRENT_SCENES) return;
 
-      // Find projects currently QUEUED or GENERATING
       const targetProjects = await this.projectsRepository.findProjectsByStatuses([
         ProjectStatus.QUEUED,
         ProjectStatus.GENERATING,
@@ -133,15 +152,29 @@ export class GenerationQueueService {
 
         if (nextScene) {
           const sceneId = nextScene._id.toString();
-          this.activeSceneIds.add(sceneId);
+          const providerId = nextScene.providerId || project.providerId;
+          try {
+            await this.assertProviderEnabled(providerId);
+          } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : 'Provider disabled';
+            await this.projectsRepository.updateScene(sceneId, projectId, project.userId.toString(), {
+              status: SceneStatus.FAILED,
+              errorMessage: msg,
+            });
+            await this.projectsRepository.updateByIdAndUser(projectId, project.userId.toString(), {
+              status: ProjectStatus.FAILED,
+              errorMessage: msg,
+            });
+            continue;
+          }
 
+          this.activeSceneIds.add(sceneId);
           if (project.status === ProjectStatus.QUEUED) {
             await this.projectsRepository.updateByIdAndUser(projectId, project.userId.toString(), {
               status: ProjectStatus.GENERATING,
             });
           }
 
-          // Execute scene asynchronously
           this.sceneProcessor
             .executeScene(nextScene, project)
             .finally(() => {

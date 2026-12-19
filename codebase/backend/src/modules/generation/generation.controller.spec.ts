@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { NotFoundException } from '@nestjs/common';
 import { Types } from 'mongoose';
 import { GenerationController } from './generation.controller';
 import { GenerationQueueService } from './services/generation-queue.service';
@@ -81,6 +82,15 @@ describe('GenerationController', () => {
     expect(res.progressPercent).toBe(100);
     expect(res.completedScenes).toBe(1);
     expect(res.scenes.length).toBe(1);
+  });
+
+  it('should throw NotFoundException in getGenerationStatus when project not owned by user', async () => {
+    (mockProjectsRepository.findByIdAndUser as jest.Mock).mockResolvedValueOnce(null);
+
+    await expect(controller.getGenerationStatus(projectId, 'other-user')).rejects.toThrow(
+      NotFoundException,
+    );
+    expect(mockProjectsRepository.findScenesForProject).not.toHaveBeenCalled();
   });
 });
 

@@ -89,7 +89,9 @@ describe('Admin API & RBAC (e2e)', () => {
     findAllProviders: jest.fn().mockResolvedValue([mockProvider]),
     findProviderById: jest.fn().mockResolvedValue(mockProvider),
     createProvider: jest.fn().mockResolvedValue(mockProvider),
+    findModel: jest.fn().mockResolvedValue(null),
     createModel: jest.fn().mockResolvedValue({}),
+    updateModel: jest.fn().mockResolvedValue({}),
     updateProvider: jest.fn().mockImplementation((id: string, update: Record<string, unknown>) => {
       return Promise.resolve({ ...mockProvider, ...update });
     }),

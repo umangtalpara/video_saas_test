@@ -13,6 +13,7 @@ import { UsageService } from './usage.service';
 import { UsageController } from './usage.controller';
 import { UsageLimitsGuard } from './guards/usage-limits.guard';
 import { ProjectsModule } from '../projects/projects.module';
+import { ProvidersModule } from '../providers/providers.module';
 
 @Module({
   imports: [
@@ -21,6 +22,7 @@ import { ProjectsModule } from '../projects/projects.module';
       { name: UserLimits.name, schema: UserLimitsSchema },
     ]),
     forwardRef(() => ProjectsModule),
+    ProvidersModule,
   ],
   controllers: [UsageController],
   providers: [UsageRepository, UsageService, UsageLimitsGuard],

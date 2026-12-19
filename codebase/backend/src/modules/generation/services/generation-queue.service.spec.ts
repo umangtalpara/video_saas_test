@@ -1,7 +1,8 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Types } from 'mongoose';
 import { GenerationQueueService } from './generation-queue.service';
 import { ProjectsRepository } from '../../projects/projects.repository';
+import { ProvidersRepository } from '../../providers/providers.repository';
 import { SceneProcessorService } from './scene-processor.service';
 import { ProjectStatus } from '../../projects/schemas/project.schema';
 import { SceneStatus } from '../../projects/schemas/scene.schema';
@@ -10,6 +11,7 @@ describe('GenerationQueueService', () => {
   let service: GenerationQueueService;
   let mockProjectsRepository: Partial<ProjectsRepository>;
   let mockSceneProcessor: Partial<SceneProcessorService>;
+  let mockProvidersRepository: Partial<ProvidersRepository>;
 
   const userId = new Types.ObjectId().toString();
   const projectId = new Types.ObjectId().toString();
@@ -28,9 +30,14 @@ describe('GenerationQueueService', () => {
       executeScene: jest.fn().mockResolvedValue(undefined),
     };
 
+    mockProvidersRepository = {
+      findProviderById: jest.fn().mockResolvedValue({ isEnabled: true, isMaintenance: false }),
+    };
+
     service = new GenerationQueueService(
       mockProjectsRepository as ProjectsRepository,
       mockSceneProcessor as SceneProcessorService,
+      mockProvidersRepository as ProvidersRepository,
     );
   });
 
@@ -149,6 +156,47 @@ describe('GenerationQueueService', () => {
         projectId,
         userId,
         expect.objectContaining({ status: ProjectStatus.FAILED }),
+      );
+    });
+  });
+
+  describe('provider killswitch enforcement', () => {
+    it('blocks startProjectGeneration when provider is disabled', async () => {
+      (mockProjectsRepository.findByIdAndUser as jest.Mock).mockResolvedValue({
+        _id: new Types.ObjectId(projectId),
+        userId: new Types.ObjectId(userId),
+        providerId: 'wan',
+        status: ProjectStatus.AWAITING_APPROVAL,
+      });
+      (mockProvidersRepository.findProviderById as jest.Mock).mockResolvedValueOnce({
+        providerId: 'wan',
+        isEnabled: false,
+        isMaintenance: false,
+      });
+
+      await expect(service.startProjectGeneration(projectId, userId)).rejects.toThrow(
+        ForbiddenException,
+      );
+    });
+
+    it('blocks retryScene when provider is disabled', async () => {
+      (mockProjectsRepository.findByIdAndUser as jest.Mock).mockResolvedValue({
+        _id: new Types.ObjectId(projectId),
+        userId: new Types.ObjectId(userId),
+        providerId: 'wan',
+        status: ProjectStatus.FAILED,
+      });
+      (mockProjectsRepository.findScenesForProject as jest.Mock).mockResolvedValue([
+        { _id: new Types.ObjectId(sceneId), providerId: 'wan', status: SceneStatus.FAILED, sceneNumber: 1 },
+      ]);
+      (mockProvidersRepository.findProviderById as jest.Mock).mockResolvedValueOnce({
+        providerId: 'wan',
+        isEnabled: false,
+        isMaintenance: false,
+      });
+
+      await expect(service.retryScene(projectId, sceneId, userId)).rejects.toThrow(
+        ForbiddenException,
       );
     });
   });

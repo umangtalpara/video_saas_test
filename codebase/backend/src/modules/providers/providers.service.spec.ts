@@ -130,5 +130,17 @@ describe('ProvidersService', () => {
       expect(result.message).toContain('deleted successfully');
     });
   });
+
+  describe('seedDefaultCatalogIfEmpty', () => {
+    it('upserts missing models and updates existing models for existing providers', async () => {
+      repository.findModel.mockResolvedValueOnce(null);
+
+      await service.seedDefaultCatalogIfEmpty();
+
+      expect(repository.updateProvider).toHaveBeenCalled();
+      expect(repository.createModel).toHaveBeenCalled();
+      expect(repository.updateModel).toHaveBeenCalled();
+    });
+  });
 });
 

@@ -3,6 +3,7 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  NotFoundException,
   Param,
   Post,
   UseGuards,
@@ -94,6 +95,9 @@ export class GenerationController {
     }>;
   }> {
     const project = await this.projectsRepository.findByIdAndUser(projectId, userId);
+    if (!project) {
+      throw new NotFoundException('Project not found');
+    }
     const scenes = await this.projectsRepository.findScenesForProject(projectId);
 
     const completed = scenes.filter((s) => s.status === SceneStatus.COMPLETED).length;

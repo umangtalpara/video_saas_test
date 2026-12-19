@@ -1,4 +1,5 @@
 import {
+  ConflictException,
   Injectable,
   Logger,
   NotFoundException,
@@ -28,22 +29,52 @@ export class ProvidersService implements OnApplicationBootstrap {
   public async seedDefaultCatalogIfEmpty(): Promise<void> {
     for (const item of SEED_PROVIDERS) {
       const existing = await this.providersRepository.findProviderById(item.provider.providerId);
+      const providerUpdate = {
+        displayName: item.provider.displayName,
+        freeQuotaPolicy: item.provider.freeQuotaPolicy,
+        termsNotes: item.provider.termsNotes,
+        billingClassification: item.provider.billingClassification,
+        capabilities: item.provider.capabilities,
+      };
       if (!existing) {
-        const provider = await this.providersRepository.createProvider(item.provider);
-        for (const model of item.models) {
-          await this.providersRepository.createModel(provider.providerId, model);
+        try {
+          await this.providersRepository.createProvider(item.provider);
+        } catch (err) {
+          if (!(err instanceof ConflictException)) throw err;
+          await this.providersRepository.updateProvider(item.provider.providerId, providerUpdate);
         }
       } else {
-        await this.providersRepository.updateProvider(item.provider.providerId, {
-          displayName: item.provider.displayName,
-          freeQuotaPolicy: item.provider.freeQuotaPolicy,
-          termsNotes: item.provider.termsNotes,
-          billingClassification: item.provider.billingClassification,
-          capabilities: item.provider.capabilities,
-        });
+        await this.providersRepository.updateProvider(item.provider.providerId, providerUpdate);
+      }
+
+      for (const model of item.models) {
+        const modelUpdate = {
+          displayName: model.displayName,
+          description: model.description,
+          capabilities: model.capabilities,
+          supportedAspectRatios: model.supportedAspectRatios,
+          supportedResolutions: model.supportedResolutions,
+          minDurationSeconds: model.minDurationSeconds,
+          maxDurationSeconds: model.maxDurationSeconds,
+          estimatedCostPerSecond: model.estimatedCostPerSecond,
+        };
+        const existingModel = await this.providersRepository.findModel(
+          item.provider.providerId,
+          model.modelId,
+        );
+        if (!existingModel) {
+          try {
+            await this.providersRepository.createModel(item.provider.providerId, model);
+          } catch (err) {
+            if (!(err instanceof ConflictException)) throw err;
+            await this.providersRepository.updateModel(item.provider.providerId, model.modelId, modelUpdate);
+          }
+        } else {
+          await this.providersRepository.updateModel(item.provider.providerId, model.modelId, modelUpdate);
+        }
       }
     }
-    this.logger.log(`Verified complete catalogue of ${SEED_PROVIDERS.length} AI video providers.`);
+    this.logger.log(`Verified complete catalogue of ${SEED_PROVIDERS.length} AI video providers and models.`);
   }
 
   public async findAllProviders(
