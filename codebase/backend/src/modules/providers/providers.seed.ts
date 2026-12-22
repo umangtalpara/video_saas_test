@@ -451,9 +451,9 @@ export const SEED_PROVIDERS: SeedProviderData[] = [
     },
     models: [
       {
-        modelId: 'veo-3.1-generate-001',
-        displayName: 'Google Veo 3.1 (GA)',
-        description: 'Latest GA Veo model with native audio, 16:9/9:16, up to 4K',
+        modelId: 'veo-3.1-generate-preview',
+        displayName: 'Google Veo 3.1 Preview',
+        description: 'Latest Gemini API Veo 3.1 model with native audio, 16:9/9:16, 720p/1080p',
         capabilities: ['text_to_video', 'image_to_video'],
         supportedAspectRatios: ['16:9', '9:16'],
         supportedResolutions: ['720p', '1080p'],
@@ -463,9 +463,9 @@ export const SEED_PROVIDERS: SeedProviderData[] = [
         estimatedCostPerSecond: 0.15,
       },
       {
-        modelId: 'veo-3.1-fast-generate-001',
-        displayName: 'Google Veo 3.1 Fast (GA)',
-        description: 'Faster, cost-optimized Veo 3.1 GA model with native audio',
+        modelId: 'veo-3.1-fast-generate-preview',
+        displayName: 'Google Veo 3.1 Fast Preview',
+        description: 'Faster, cost-optimized Gemini API Veo 3.1 model with native audio',
         capabilities: ['text_to_video', 'image_to_video'],
         supportedAspectRatios: ['16:9', '9:16'],
         supportedResolutions: ['720p', '1080p'],

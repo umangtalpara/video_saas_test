@@ -68,13 +68,15 @@ export class GoogleVeoVideoProviderAdapter implements VideoProviderAdapter {
     _idempotencyKey: string,
   ): Promise<ProviderGenerationAccepted> {
     const client = this.createClient(credentials);
-    const rawModel = request.modelId || 'veo-3.1-generate-001';
-    const model =
-      rawModel === 'veo-2' ||
-      rawModel === 'veo-2.0-generate-001' ||
-      rawModel === 'veo-3.0-generate-001'
-        ? 'veo-3.1-generate-001'
-        : rawModel;
+    const rawModel = request.modelId || 'veo-3.1-generate-preview';
+    const modelMap: Record<string, string> = {
+      'veo-2': 'veo-3.1-generate-preview',
+      'veo-2.0-generate-001': 'veo-3.1-generate-preview',
+      'veo-3.0-generate-001': 'veo-3.1-generate-preview',
+      'veo-3.1-generate-001': 'veo-3.1-generate-preview',
+      'veo-3.1-fast-generate-001': 'veo-3.1-fast-generate-preview',
+    };
+    const model = modelMap[rawModel] || rawModel;
 
     try {
       const response = await client.post<{ name?: string }>(

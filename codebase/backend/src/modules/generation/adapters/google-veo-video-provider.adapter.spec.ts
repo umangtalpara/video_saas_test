@@ -32,7 +32,7 @@ describe('GoogleVeoVideoProviderAdapter', () => {
       'idem-veo',
     );
     expect(mockPost).toHaveBeenCalledWith(
-      '/models/veo-3.1-generate-001:predictLongRunning',
+      '/models/veo-3.1-generate-preview:predictLongRunning',
       expect.objectContaining({
         instances: [{ prompt: 'Butterfly in garden' }],
         parameters: expect.objectContaining({ sampleCount: 1, aspectRatio: '16:9' }),
