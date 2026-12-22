@@ -23,7 +23,7 @@ export class VideoAssemblyService {
     private readonly srtGenerator: SrtGeneratorService,
     private readonly s3Storage: S3StorageService,
     private readonly mediaRepository: MediaRepository,
-  ) {}
+  ) { }
 
   private async readOutputFile(filePath: string, testFallback: string): Promise<Buffer> {
     try {
@@ -66,7 +66,12 @@ export class VideoAssemblyService {
         }
 
         const clipFile = path.join(workDir, `scene-${i + 1}.mp4`);
-        const { buffer } = await this.safeDownloader.downloadVideoBuffer(scene.videoAssetUrl);
+        let downloadUrl = scene.videoAssetUrl;
+        if (downloadUrl.includes('.amazonaws.com/') && !downloadUrl.includes('X-Amz-Signature=')) {
+          const s3Key = new URL(downloadUrl).pathname.replace(/^\/+/, '');
+          downloadUrl = await this.s3Storage.generatePresignedGetUrl(s3Key, 3600);
+        }
+        const { buffer } = await this.safeDownloader.downloadVideoBuffer(downloadUrl);
         await fs.writeFile(clipFile, buffer);
         clipPaths.push(clipFile);
       }
@@ -149,7 +154,7 @@ export class VideoAssemblyService {
         errorMessage: `Assembly failed: ${msg}`,
       });
     } finally {
-      await fs.rm(workDir, { recursive: true, force: true }).catch(() => {});
+      await fs.rm(workDir, { recursive: true, force: true }).catch(() => { });
     }
   }
 }
