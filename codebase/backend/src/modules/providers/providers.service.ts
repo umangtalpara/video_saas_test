@@ -31,6 +31,10 @@ export class ProvidersService implements OnApplicationBootstrap {
       const existing = await this.providersRepository.findProviderById(item.provider.providerId);
       const providerUpdate = {
         displayName: item.provider.displayName,
+        documentationUrl: item.provider.documentationUrl,
+        apiBaseUrl: item.provider.apiBaseUrl,
+        authType: item.provider.authType,
+        authHeaderName: item.provider.authHeaderName,
         freeQuotaPolicy: item.provider.freeQuotaPolicy,
         termsNotes: item.provider.termsNotes,
         billingClassification: item.provider.billingClassification,

@@ -92,7 +92,8 @@ export class WanVideoProviderAdapter implements VideoProviderAdapter {
     idempotencyKey: string,
   ): Promise<ProviderGenerationAccepted> {
     const client = this.createClient(credentials);
-    const model = request.modelId || 'wan2.1-t2v-turbo';
+    const rawModel = request.modelId || 'wan2.7-t2v';
+    const model = rawModel === 'wan-2.1' ? 'wan2.7-t2v' : rawModel;
     const size = request.aspectRatio === '9:16' ? '720*1280' : '1280*720';
 
     try {

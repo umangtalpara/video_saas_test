@@ -67,7 +67,7 @@ const PROVIDER_SPECS: Record<string, ProviderSpec> = {
     baseUrl: 'https://api.wavespeed.ai/api/v3',
     authHeader: (k) => ({ Authorization: `Bearer ${k}` }),
     probePath: '/predictions/probe_invalid/result',
-    submitPath: (r) => `/${(r.modelId || 'wavespeed-ai/wan-2.1/t2v-720p').replace(/^\//, '')}`,
+    submitPath: (r) => `/${(r.modelId || 'bytedance/seedance-2.5/text-to-video').replace(/^\//, '')}`,
     pollPath: (id) => `/predictions/${id}/result`,
     buildPayload: (r) => ({
       prompt: r.prompt,
@@ -163,7 +163,7 @@ const PROVIDER_SPECS: Record<string, ProviderSpec> = {
     submitPath: () => '/contents/generations/tasks',
     pollPath: (id) => `/contents/generations/tasks/${id}`,
     buildPayload: (r) => ({
-      model: r.modelId || 'seedance-v1',
+      model: r.modelId || 'dreamina-seedance-2-6-261215',
       content: [{ type: 'text', text: r.prompt }],
     }),
     extractJobId: (d) => String(d['id'] || '') || undefined,
@@ -220,7 +220,7 @@ const PROVIDER_SPECS: Record<string, ProviderSpec> = {
     submitPath: () => '/video/text/generate',
     pollPath: (id) => `/video/result/${id}`,
     buildPayload: (r) => ({
-      model: r.modelId || 'v3.5',
+      model: r.modelId || 'v5',
       prompt: r.prompt,
       aspect_ratio: r.aspectRatio || '16:9',
       duration: r.durationSeconds || 5,
@@ -248,7 +248,7 @@ const PROVIDER_SPECS: Record<string, ProviderSpec> = {
     baseUrl: 'https://api.dev.pika.art/v1',
     authHeader: (k) => ({ 'X-API-Key': k }),
     probePath: '/media/jobs/probe_invalid',
-    submitPath: (r) => `/media/pika/${r.modelId || 'pika-v2'}/text-to-video`,
+    submitPath: (r) => `/media/pika/${r.modelId || 'bytedance/seedance-2.5/text-to-video'}/text-to-video`,
     pollPath: (id) => `/media/jobs/${id}`,
     buildPayload: (r) => ({
       prompt: r.prompt,

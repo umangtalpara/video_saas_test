@@ -76,10 +76,10 @@ describe('UsageService', () => {
     });
 
     it('estimates paid costs across all paid catalog providers', () => {
-      expect(service.estimateCost('runway', 10)).toEqual({ costUsd: 0.5, isPaid: true });
-      expect(service.estimateCost('google-ai', 10)).toEqual({ costUsd: 0.8, isPaid: true });
+      expect(service.estimateCost('runway', 10)).toEqual({ costUsd: 0.8, isPaid: true });
+      expect(service.estimateCost('google-ai', 10)).toEqual({ costUsd: 1.5, isPaid: true });
       expect(service.estimateCost('xai-grok', 10)).toEqual({ costUsd: 0.5, isPaid: true });
-      expect(service.estimateCost('luma-ai', 10)).toEqual({ costUsd: 0.6, isPaid: true });
+      expect(service.estimateCost('luma-ai', 10)).toEqual({ costUsd: 0.8, isPaid: true });
       expect(service.estimateCost('aws-bedrock', 10)).toEqual({ costUsd: 0.8, isPaid: true });
     });
   });

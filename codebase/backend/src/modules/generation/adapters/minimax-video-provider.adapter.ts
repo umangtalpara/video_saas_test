@@ -85,7 +85,7 @@ export class MiniMaxVideoProviderAdapter implements VideoProviderAdapter {
         task?: { id?: string };
         base_resp?: { status_code?: number; status_msg?: string };
       }>('/video_generation', {
-        model: request.modelId || 'video-01',
+        model: request.modelId || 'MiniMax-H3',
         prompt: request.prompt,
       });
 

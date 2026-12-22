@@ -114,7 +114,7 @@ export class AwsBedrockVideoProviderAdapter implements VideoProviderAdapter {
     const bucket = this.s3StorageService.getBucketName();
     const prefix = `bedrock-output/${Date.now()}`;
     const dimension = request.aspectRatio === '9:16' ? '720x1280' : '1280x720';
-    const modelId = request.modelId || 'amazon.nova-reel-v1:0';
+    const modelId = request.modelId || 'amazon.nova-reel-v1:1';
 
     const modelInput = request.imageUrl
       ? {

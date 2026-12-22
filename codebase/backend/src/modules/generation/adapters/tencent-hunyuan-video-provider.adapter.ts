@@ -135,7 +135,7 @@ export class TencentHunyuanVideoProviderAdapter implements VideoProviderAdapter 
     const { host, region } = this.resolveHostAndRegion(credentials);
     const payload = JSON.stringify({
       Prompt: request.prompt,
-      Model: request.modelId || 'hunyuan-video-v1',
+      Model: request.modelId || 'hy-video-v1.5',
     });
     const headers = this.buildSignedHeaders(
       secretId,

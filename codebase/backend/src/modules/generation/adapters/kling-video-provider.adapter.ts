@@ -93,15 +93,22 @@ export class KlingVideoProviderAdapter implements VideoProviderAdapter {
     _idempotencyKey: string,
   ): Promise<ProviderGenerationAccepted> {
     const client = this.createClient(credentials);
-    const rawModel = request.modelId || 'kling-3.0';
-    const isLegacyModel = rawModel.startsWith('kling-v1') || (credentials.baseUrl || '').includes('/v1');
+    const rawModel = request.modelId || 'kling-v2-6';
+    const isLegacyV1Path =
+      rawModel.startsWith('kling-v1') ||
+      rawModel.startsWith('kling-v2') ||
+      (credentials.baseUrl || '').includes('/v1');
     const legacyMode = rawModel.includes('pro') ? 'pro' : 'std';
+    // kling-v1 / kling-v1.5 are discontinued on Kling API — migrate automatically to kling-v2-6
     const model =
-      rawModel === 'kling-v1-standard' || rawModel === 'kling-v1-pro' || rawModel === 'kling-v1.5'
-        ? 'kling-v1'
+      rawModel === 'kling-v1' ||
+      rawModel === 'kling-v1-standard' ||
+      rawModel === 'kling-v1-pro' ||
+      rawModel === 'kling-v1.5'
+        ? 'kling-v2-6'
         : rawModel;
-    const endpoint = isLegacyModel ? '/v1/videos/text2video' : `/text-to-video/${model}`;
-    const body = isLegacyModel
+    const endpoint = isLegacyV1Path ? '/v1/videos/text2video' : `/text-to-video/${model}`;
+    const body = isLegacyV1Path
       ? {
           model_name: model,
           mode: legacyMode,
