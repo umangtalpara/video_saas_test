@@ -169,6 +169,17 @@ export async function fetchPreviewUrl(
   return response.data;
 }
 
+export async function fetchScenePreviewUrl(
+  projectId: string,
+  sceneId: string,
+): Promise<{ previewUrl: string; expiresInSeconds: number }> {
+  const response = await apiClient.get<{
+    previewUrl: string;
+    expiresInSeconds: number;
+  }>(`/projects/${projectId}/scenes/${sceneId}/preview-url`);
+  return response.data;
+}
+
 export async function retryProjectRender(
   projectId: string,
 ): Promise<{ message: string; projectId: string; status: string }> {

@@ -93,6 +93,27 @@ export class MediaController {
     };
   }
 
+  @Get(':id/scenes/:sceneId/preview-url')
+  @ApiOperation({ summary: 'Generate presigned expiring preview URL for a scene video clip' })
+  @ApiResponse({ status: 200, description: 'Presigned scene clip preview URL' })
+  public async getScenePreviewUrl(
+    @Param('id') projectId: string,
+    @Param('sceneId') sceneId: string,
+    @CurrentUser('sub') userId: string,
+  ): Promise<{ previewUrl: string; expiresInSeconds: number }> {
+    const project = await this.projectsRepository.findByIdAndUser(projectId, userId);
+    if (!project) throw new NotFoundException('Project not found');
+
+    const expiresInSeconds = 7200;
+    const sceneKey = this.s3Storage.buildSceneKey(userId, projectId, sceneId);
+    const previewUrl = await this.s3Storage.generatePresignedGetUrl(
+      sceneKey,
+      expiresInSeconds,
+    );
+
+    return { previewUrl, expiresInSeconds };
+  }
+
   @Get(':id/assets')
   @ApiOperation({ summary: 'List all stored media assets for project' })
   @ApiResponse({ status: 200, description: 'List of media assets' })

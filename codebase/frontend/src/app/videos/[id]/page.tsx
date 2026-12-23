@@ -10,6 +10,8 @@ import {
   retrySceneGeneration,
   cancelProjectGeneration,
   fetchDownloadUrl,
+  fetchPreviewUrl,
+  fetchScenePreviewUrl,
   retryProjectRender,
   updateProject,
   GenerationStatusResponse,
@@ -34,6 +36,9 @@ export default function ProjectDetailsPage(): React.JSX.Element {
 
   // Custom Video Player States
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [signedPreviewUrl, setSignedPreviewUrl] = useState<string | null>(null);
+  const [signedThumbnailUrl, setSignedThumbnailUrl] = useState<string | null>(null);
+  const [signedScenePreviewUrl, setSignedScenePreviewUrl] = useState<string | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -57,6 +62,16 @@ export default function ProjectDetailsPage(): React.JSX.Element {
     try {
       const p = await fetchProject(projectId);
       setProject(p);
+      if (p.status === 'completed' && p.finalVideoUrl) {
+        try {
+          const preview = await fetchPreviewUrl(projectId);
+          setSignedPreviewUrl(preview.previewUrl || p.finalVideoUrl);
+          setSignedThumbnailUrl(preview.thumbnailUrl || p.thumbnailUrl || null);
+        } catch {
+          setSignedPreviewUrl(p.finalVideoUrl);
+          setSignedThumbnailUrl(p.thumbnailUrl || null);
+        }
+      }
       try {
         const s = await fetchGenerationStatus(projectId);
         setGenStatus(s);
@@ -530,8 +545,8 @@ export default function ProjectDetailsPage(): React.JSX.Element {
             <div className={`relative overflow-hidden rounded-xl bg-black border border-slate-800 shadow-2xl ${getAspectRatioClass(project.aspectRatio)}`}>
               <video
                 ref={videoRef}
-                src={project.finalVideoUrl}
-                poster={project.thumbnailUrl || undefined}
+                src={signedPreviewUrl || project.finalVideoUrl}
+                poster={signedThumbnailUrl || project.thumbnailUrl || undefined}
                 onTimeUpdate={handleTimeUpdate}
                 onLoadedMetadata={handleTimeUpdate}
                 onEnded={() => setIsPlaying(false)}
@@ -685,7 +700,13 @@ export default function ProjectDetailsPage(): React.JSX.Element {
                 <div className="pt-3 border-t border-slate-800/80 flex items-center justify-between gap-2">
                   {scene.status === 'completed' && scene.videoAssetUrl ? (
                     <button
-                      onClick={() => setPreviewScene(scene)}
+                      onClick={() => {
+                        setPreviewScene(scene);
+                        setSignedScenePreviewUrl(null);
+                        void fetchScenePreviewUrl(projectId, scene.id)
+                          .then((res) => setSignedScenePreviewUrl(res.previewUrl))
+                          .catch(() => setSignedScenePreviewUrl(scene.videoAssetUrl || null));
+                      }}
                       className="rounded-lg bg-indigo-600/20 border border-indigo-500/30 px-3 py-1.5 text-xs font-medium text-indigo-300 hover:bg-indigo-600/30 transition flex-1 text-center"
                     >
                       Preview Clip
@@ -732,13 +753,15 @@ export default function ProjectDetailsPage(): React.JSX.Element {
             </div>
 
             <div className="aspect-video w-full overflow-hidden rounded-xl bg-black border border-slate-800 flex items-center justify-center mb-4">
-              {previewScene.videoAssetUrl ? (
+              {signedScenePreviewUrl ? (
                 <video
-                  src={previewScene.videoAssetUrl}
+                  src={signedScenePreviewUrl}
                   controls
                   autoPlay
                   className="h-full w-full object-contain"
                 />
+              ) : previewScene.videoAssetUrl ? (
+                <span className="text-xs text-slate-400">Loading clip preview...</span>
               ) : (
                 <span className="text-xs text-slate-500">No video asset available</span>
               )}
