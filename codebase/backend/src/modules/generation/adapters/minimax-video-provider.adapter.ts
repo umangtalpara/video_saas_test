@@ -79,15 +79,25 @@ export class MiniMaxVideoProviderAdapter implements VideoProviderAdapter {
     _idempotencyKey: string,
   ): Promise<ProviderGenerationAccepted> {
     const client = this.createClient(credentials);
+    const model = request.modelId || 'MiniMax-H3';
+    const isV2 = !(credentials.baseUrl || DEFAULT_BASE_URL).includes('/v1');
+    const payload = isV2
+      ? {
+          model,
+          content: [{ type: 'text', text: request.prompt }],
+          ...(request.durationSeconds
+            ? { duration: Math.min(Math.max(request.durationSeconds, 2), 15) }
+            : {}),
+          ...(request.aspectRatio ? { aspect_ratio: request.aspectRatio } : {}),
+        }
+      : { model, prompt: request.prompt };
+
     try {
       const response = await client.post<{
         task_id?: string;
         task?: { id?: string };
         base_resp?: { status_code?: number; status_msg?: string };
-      }>('/video_generation', {
-        model: request.modelId || 'MiniMax-H3',
-        prompt: request.prompt,
-      });
+      }>('/video_generation', payload);
 
       const data = response.data;
       if (data?.base_resp?.status_code && data.base_resp.status_code !== 0) {
@@ -110,8 +120,16 @@ export class MiniMaxVideoProviderAdapter implements VideoProviderAdapter {
     } catch (error: unknown) {
       if (error instanceof ProviderServerError) throw error;
       if (axios.isAxiosError(error)) {
-        const err = error as AxiosError<{ message?: string; base_resp?: { status_msg?: string } }>;
-        const msg = err.response?.data?.base_resp?.status_msg || err.response?.data?.message || err.message;
+        const err = error as AxiosError<{
+          message?: string;
+          error?: { message?: string };
+          base_resp?: { status_msg?: string };
+        }>;
+        const msg =
+          err.response?.data?.error?.message ||
+          err.response?.data?.base_resp?.status_msg ||
+          err.response?.data?.message ||
+          err.message;
         const status = err.response?.status;
         if (status === 401 || status === 403) throw new ProviderAuthError(this.providerId, msg);
         if (status === 402) throw new ProviderQuotaExhaustedError(this.providerId, msg);

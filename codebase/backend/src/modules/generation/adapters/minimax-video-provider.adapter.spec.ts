@@ -48,6 +48,13 @@ describe('MiniMaxVideoProviderAdapter', () => {
       'idemp-minimax',
     );
 
+    expect(mockPost).toHaveBeenCalledWith(
+      '/video_generation',
+      expect.objectContaining({
+        model: 'video-01',
+        content: [{ type: 'text', text: 'Cute puppy running in meadow' }],
+      }),
+    );
     expect(res.providerJobId).toBe('minimax-task-1');
   });
 
