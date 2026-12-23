@@ -7,21 +7,50 @@ import { FFmpegCommandBuilder } from './ffmpeg-command-builder';
 export class FFmpegRendererService {
   private readonly logger = new Logger(FFmpegRendererService.name);
   private ffmpegAvailable: boolean | null = null;
+  private ffmpegPath: string = 'ffmpeg';
+
+  private canRunBinary(binPath: string): Promise<boolean> {
+    return new Promise<boolean>((resolve) => {
+      const proc = spawn(binPath, ['-version']);
+      proc.on('error', () => resolve(false));
+      proc.on('close', (code) => resolve(code === 0));
+    });
+  }
+
+  private getBundledFFmpegPath(): string | null {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const mod: unknown = require('ffmpeg-static');
+      if (typeof mod === 'string' && mod.length > 0) return mod;
+      if (typeof mod === 'object' && mod !== null && 'default' in mod) {
+        const def = (mod as { default?: unknown }).default;
+        if (typeof def === 'string' && def.length > 0) return def;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
 
   public async isFFmpegAvailable(): Promise<boolean> {
     if (this.ffmpegAvailable !== null) return this.ffmpegAvailable;
 
-    return new Promise<boolean>((resolve) => {
-      const proc = spawn('ffmpeg', ['-version']);
-      proc.on('error', () => {
-        this.ffmpegAvailable = false;
-        resolve(false);
-      });
-      proc.on('close', (code) => {
-        this.ffmpegAvailable = code === 0;
-        resolve(code === 0);
-      });
-    });
+    if (await this.canRunBinary('ffmpeg')) {
+      this.ffmpegPath = 'ffmpeg';
+      this.ffmpegAvailable = true;
+      return true;
+    }
+
+    const bundled = this.getBundledFFmpegPath();
+    if (bundled && (await this.canRunBinary(bundled))) {
+      this.ffmpegPath = bundled;
+      this.ffmpegAvailable = true;
+      this.logger.log(`Using bundled ffmpeg-static binary: ${bundled}`);
+      return true;
+    }
+
+    this.ffmpegAvailable = false;
+    return false;
   }
 
   private assertFFmpegOrTestMode(): void {
@@ -41,7 +70,7 @@ export class FFmpegRendererService {
     }
 
     return new Promise<boolean>((resolve, reject) => {
-      const proc = spawn('ffmpeg', args);
+      const proc = spawn(this.ffmpegPath, args);
       let stderr = '';
 
       proc.stderr.on('data', (chunk) => {

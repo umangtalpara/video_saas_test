@@ -30,21 +30,49 @@ interface FfprobeOutput {
 export class MediaInspectorService {
   private readonly logger = new Logger(MediaInspectorService.name);
   private ffprobeAvailable: boolean | null = null;
+  private ffprobePath: string = 'ffprobe';
+
+  private canRunBinary(binPath: string): Promise<boolean> {
+    return new Promise<boolean>((resolve) => {
+      const proc = spawn(binPath, ['-version']);
+      proc.on('error', () => resolve(false));
+      proc.on('close', (code) => resolve(code === 0));
+    });
+  }
+
+  private getBundledFfprobePath(): string | null {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const mod: unknown = require('ffprobe-static');
+      if (typeof mod === 'object' && mod !== null && 'path' in mod) {
+        const p = (mod as { path?: unknown }).path;
+        if (typeof p === 'string' && p.length > 0) return p;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
 
   public async isFfprobeAvailable(): Promise<boolean> {
     if (this.ffprobeAvailable !== null) return this.ffprobeAvailable;
 
-    return new Promise<boolean>((resolve) => {
-      const proc = spawn('ffprobe', ['-version']);
-      proc.on('error', () => {
-        this.ffprobeAvailable = false;
-        resolve(false);
-      });
-      proc.on('close', (code) => {
-        this.ffprobeAvailable = code === 0;
-        resolve(code === 0);
-      });
-    });
+    if (await this.canRunBinary('ffprobe')) {
+      this.ffprobePath = 'ffprobe';
+      this.ffprobeAvailable = true;
+      return true;
+    }
+
+    const bundled = this.getBundledFfprobePath();
+    if (bundled && (await this.canRunBinary(bundled))) {
+      this.ffprobePath = bundled;
+      this.ffprobeAvailable = true;
+      this.logger.log(`Using bundled ffprobe-static binary: ${bundled}`);
+      return true;
+    }
+
+    this.ffprobeAvailable = false;
+    return false;
   }
 
   public async inspectVideoBufferWithFfprobe(
@@ -88,23 +116,12 @@ export class MediaInspectorService {
 
   public async inspectVideoFile(filePath: string): Promise<InspectedMediaMetadata> {
     return new Promise<InspectedMediaMetadata>((resolve, reject) => {
-      const args = [
-        '-v', 'error',
-        '-print_format', 'json',
-        '-show_format',
-        '-show_streams',
-        filePath,
-      ];
-      const proc = spawn('ffprobe', args);
+      const args = ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', filePath];
+      const proc = spawn(this.ffprobePath, args);
       let stdout = '';
       let stderr = '';
-
-      proc.stdout.on('data', (chunk) => {
-        stdout += chunk.toString();
-      });
-      proc.stderr.on('data', (chunk) => {
-        stderr += chunk.toString();
-      });
+      proc.stdout.on('data', (chunk) => { stdout += chunk.toString(); });
+      proc.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
       proc.on('error', (err) => reject(err));
       proc.on('close', (code) => {
         if (code !== 0) {

@@ -27,6 +27,7 @@ describe('FFmpegRendererService', () => {
 
   describe('concatenateClips in simulated environment', () => {
     it('should create output video file', async () => {
+      jest.spyOn(service, 'isFFmpegAvailable').mockResolvedValueOnce(false);
       const clip1 = path.join(tempDir, 'c1.mp4');
       const clip2 = path.join(tempDir, 'c2.mp4');
       const listPath = path.join(tempDir, 'list.txt');
@@ -45,6 +46,7 @@ describe('FFmpegRendererService', () => {
 
   describe('burnSubtitles in simulated environment', () => {
     it('should create burned subtitle output file', async () => {
+      jest.spyOn(service, 'isFFmpegAvailable').mockResolvedValueOnce(false);
       const inPath = path.join(tempDir, 'in.mp4');
       const srtPath = path.join(tempDir, 'sub.srt');
       const outPath = path.join(tempDir, 'burned.mp4');
@@ -62,6 +64,7 @@ describe('FFmpegRendererService', () => {
 
   describe('extractThumbnail in simulated environment', () => {
     it('should create image thumbnail output file', async () => {
+      jest.spyOn(service, 'isFFmpegAvailable').mockResolvedValueOnce(false);
       const inPath = path.join(tempDir, 'in.mp4');
       const outPath = path.join(tempDir, 'thumb.jpg');
 
