@@ -93,13 +93,16 @@ export class VideoAssemblyService {
         workingVideo = mixedVideo;
       }
 
-      // Generate and burn SRT captions
-      const srtContent = this.srtGenerator.generateSrtContent(completedScenes);
-      const srtFile = path.join(workDir, 'captions.srt');
-      await fs.writeFile(srtFile, srtContent, 'utf-8');
+      // Only burn SRT captions when explicitly opted in via project.metadata.burnSubtitles
+      let finalVideoFile = workingVideo;
+      if (project.metadata?.['burnSubtitles'] === true) {
+        const srtContent = this.srtGenerator.generateSrtContent(completedScenes);
+        const srtFile = path.join(workDir, 'captions.srt');
+        await fs.writeFile(srtFile, srtContent, 'utf-8');
 
-      const finalVideoFile = path.join(workDir, 'final_render.mp4');
-      await this.ffmpegRenderer.burnSubtitles(workingVideo, srtFile, finalVideoFile);
+        finalVideoFile = path.join(workDir, 'final_render.mp4');
+        await this.ffmpegRenderer.burnSubtitles(workingVideo, srtFile, finalVideoFile);
+      }
 
       // Extract thumbnail poster
       const thumbFile = path.join(workDir, 'thumbnail.jpg');

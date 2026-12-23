@@ -84,7 +84,7 @@ export class FFmpegCommandBuilder {
     return [
       '-y',
       '-i', videoPath,
-      '-vf', `subtitles='${escapedSrt}':force_style='FontSize=20,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=3'`,
+      '-vf', `subtitles='${escapedSrt}':force_style='FontSize=20,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=2,Shadow=1'`,
       '-c:a', 'copy',
       outputPath,
     ];

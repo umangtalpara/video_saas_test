@@ -95,7 +95,7 @@ describe('VideoAssemblyService', () => {
 
     expect(mockProjectsRepo.findScenesForProject).toHaveBeenCalledWith(projectId);
     expect(mockFFmpegRenderer.concatenateClips).toHaveBeenCalled();
-    expect(mockFFmpegRenderer.burnSubtitles).toHaveBeenCalled();
+    expect(mockFFmpegRenderer.burnSubtitles).not.toHaveBeenCalled();
     expect(mockFFmpegRenderer.extractThumbnail).toHaveBeenCalled();
     expect(mockS3Storage.uploadBuffer).toHaveBeenCalledTimes(2);
 
