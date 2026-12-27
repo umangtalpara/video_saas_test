@@ -28,7 +28,7 @@ interface NavItem {
 
 const navItems: NavItem[] = [
   { title: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
-  { title: 'Create Video', href: '/videos/new', icon: Sparkles },
+  // { title: 'Create Video', href: '/videos/new', icon: Sparkles },
   { title: 'My Videos', href: '/videos', icon: Film },
   { title: 'Providers', href: '/providers', icon: Video },
   { title: 'Usage & Quota', href: '/usage', icon: BarChart3 },
