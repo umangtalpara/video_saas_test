@@ -11,11 +11,36 @@ import { Provider, ProviderModel } from '../../../types/providers';
 import { ProviderConnection } from '../../../types/provider-connections';
 
 const STYLES = [
-  { id: 'cinematic', label: 'Cinematic', desc: 'Dramatic lighting, anamorphic lens, 8k quality' },
-  { id: 'realistic', label: 'Photorealistic', desc: 'Natural daylight, lifelike textures and skin tones' },
-  { id: 'anime', label: 'Anime / Manga', desc: 'Vibrant hand-drawn aesthetic and dynamic motion' },
-  { id: '3d_render', label: '3D CGI Render', desc: 'Octane render, Pixar-style animation and materials' },
-  { id: 'cyberpunk', label: 'Cyberpunk Neon', desc: 'Holograms, dark rainy streets and glowing neon signs' },
+  {
+    id: 'cinematic',
+    label: 'Cinematic',
+    desc: 'Dramatic lighting, anamorphic lens, 8k quality',
+    bestFor: 'Movie-style trailers, storytelling, dramatic promos',
+  },
+  {
+    id: 'realistic',
+    label: 'Photorealistic',
+    desc: 'Natural daylight, lifelike textures and skin tones',
+    bestFor: 'Product demos, vlogs, lifelike scenes, ads',
+  },
+  {
+    id: 'anime',
+    label: 'Anime / Manga',
+    desc: 'Vibrant hand-drawn aesthetic and dynamic motion',
+    bestFor: '2D cartoon stories, anime shorts, character comedy',
+  },
+  {
+    id: '3d_render',
+    label: '3D CGI Render',
+    desc: 'Octane render, Pixar-style animation and materials',
+    bestFor: 'Pixar-style kids/cartoon videos, mascots, explainers',
+  },
+  {
+    id: 'cyberpunk',
+    label: 'Cyberpunk Neon',
+    desc: 'Holograms, dark rainy streets and glowing neon signs',
+    bestFor: 'Tech/gaming intros, sci-fi music videos, dark neon Reels',
+  },
 ];
 
 const DURATION_PRESETS = [5, 8, 15, 30, 60, 90, 120];
@@ -273,6 +298,9 @@ export default function VideoCreationWizardPage(): React.JSX.Element {
                   </span>
                   <span className="mt-0.5 text-[11px] text-neutral-500">
                     {st.desc}
+                  </span>
+                  <span className="mt-1.5 text-[10px] font-medium text-primary/80 dark:text-primary/90">
+                    Best for: {st.bestFor}
                   </span>
                 </button>
               ))}
