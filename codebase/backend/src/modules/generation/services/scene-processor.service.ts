@@ -107,6 +107,11 @@ export class SceneProcessorService {
         : this.mediaInspector.inspectVideoBuffer(buffer, scene.plannedDurationSeconds);
 
       const s3Result = await this.s3Storage.uploadSceneClip(userId, projectId, sceneId, buffer, contentType);
+      if (providerId === 'google-ai') {
+        const job = accepted.providerJobId;
+        const tempKey = job.startsWith('s3:') ? job.slice(3) : job.startsWith('interactions/') ? `providers/google-ai/${job.replace(/[^a-zA-Z0-9_-]/g, '-')}.mp4` : null;
+        if (tempKey) this.s3Storage.deleteObject(tempKey).catch(() => {});
+      }
       await this.mediaRepository.create({
         userId: project.userId,
         projectId: project._id,
@@ -163,14 +168,8 @@ export class SceneProcessorService {
           metadata: { errorCode, statusCode, sceneNumber: scene.sceneNumber, failedAt: new Date().toISOString() },
         }).catch(() => {});
       }
-      await this.projectsRepository.updateScene(sceneId, projectId, userId, {
-        status: SceneStatus.FAILED,
-        errorMessage: msg,
-      });
-      await this.projectsRepository.updateByIdAndUser(projectId, userId, {
-        status: ProjectStatus.FAILED,
-        errorMessage: `Scene ${scene.sceneNumber} failed: ${msg}`,
-      });
+      await this.projectsRepository.updateScene(sceneId, projectId, userId, { status: SceneStatus.FAILED, errorMessage: msg });
+      await this.projectsRepository.updateByIdAndUser(projectId, userId, { status: ProjectStatus.FAILED, errorMessage: `Scene ${scene.sceneNumber} failed: ${msg}` });
     }
   }
 

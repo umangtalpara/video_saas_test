@@ -173,4 +173,21 @@ export class FFmpegRendererService {
     await this.runFFmpeg(args);
     return outputPath;
   }
+
+  public async upscaleTo720p(
+    inputPath: string,
+    outputPath: string,
+    aspectRatio: string = '9:16',
+  ): Promise<string> {
+    const isAvail = await this.isFFmpegAvailable();
+    if (!isAvail) {
+      this.assertFFmpegOrTestMode();
+      await fs.copyFile(inputPath, outputPath);
+      return outputPath;
+    }
+
+    const args = FFmpegCommandBuilder.buildUpscaleArgs(inputPath, outputPath, aspectRatio);
+    await this.runFFmpeg(args);
+    return outputPath;
+  }
 }

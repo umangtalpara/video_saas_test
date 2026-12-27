@@ -93,6 +93,20 @@ export class VideoAssemblyService {
         workingVideo = mixedVideo;
       }
 
+      // Free local FFmpeg upscale when generated at 360p (saves ~66% vs native Google 720p)
+      const is360pSource =
+        project.metadata?.['resolution'] === '360p' ||
+        completedScenes.some((s) => (s.resolution || '').startsWith('360'));
+      if (is360pSource) {
+        const upscaledVideo = path.join(workDir, 'upscaled_720p.mp4');
+        await this.ffmpegRenderer.upscaleTo720p(
+          workingVideo,
+          upscaledVideo,
+          project.aspectRatio || '9:16',
+        );
+        workingVideo = upscaledVideo;
+      }
+
       // Only burn SRT captions when explicitly opted in via project.metadata.burnSubtitles
       let finalVideoFile = workingVideo;
       if (project.metadata?.['burnSubtitles'] === true) {

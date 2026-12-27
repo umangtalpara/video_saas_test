@@ -104,5 +104,25 @@ export class FFmpegCommandBuilder {
       outputPath,
     ];
   }
+
+  public static buildUpscaleArgs(
+    inputPath: string,
+    outputPath: string,
+    aspectRatio: string = '9:16',
+  ): string[] {
+    const { width, height } = this.getDimensions(aspectRatio);
+    return [
+      '-y',
+      '-i', inputPath,
+      '-vf', `scale=${width}:${height}:flags=lanczos,unsharp=5:5:0.8:3:3:0.4`,
+      '-c:v', 'libx264',
+      '-preset', 'fast',
+      '-crf', '22',
+      '-pix_fmt', 'yuv420p',
+      '-c:a', 'copy',
+      '-movflags', '+faststart',
+      outputPath,
+    ];
+  }
 }
 
