@@ -142,6 +142,7 @@ export class GoogleVeoVideoProviderAdapter implements VideoProviderAdapter {
     try {
       if (model.startsWith('gemini-omni')) {
         const resFormat: Record<string, string> = {
+          type: 'video',
           aspect_ratio: request.aspectRatio === '16:9' ? '16:9' : '9:16',
           duration: `${Math.min(Math.max(Math.round(request.durationSeconds || 5), 3), 15)}s`,
         };

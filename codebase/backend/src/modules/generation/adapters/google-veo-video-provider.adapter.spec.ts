@@ -35,7 +35,7 @@ describe('GoogleVeoVideoProviderAdapter', () => {
       model: 'gemini-omni-1.2-flash',
       input: 'Butterfly in garden',
       generation_config: { video_config: { task: 'text_to_video' } },
-      response_format: { aspect_ratio: '16:9', duration: '5s' },
+      response_format: { type: 'video', aspect_ratio: '16:9', duration: '5s' },
     });
     expect(res.providerJobId).toBe('interactions/inter-123');
   });
