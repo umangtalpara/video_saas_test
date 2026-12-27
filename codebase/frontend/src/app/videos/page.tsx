@@ -8,12 +8,15 @@ import {
   duplicateProject,
   deleteProject,
   fetchDownloadUrl,
+  fetchPreviewUrl,
 } from '../../lib/api/projects';
 import { VideoProject, ProjectStatus } from '../../types/projects';
 
 export default function VideoLibraryPage(): React.JSX.Element {
   const router = useRouter();
   const [projects, setProjects] = useState<VideoProject[]>([]);
+  const [signedThumbnails, setSignedThumbnails] = useState<Record<string, string>>({});
+  const [brokenThumbnails, setBrokenThumbnails] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -35,6 +38,23 @@ export default function VideoLibraryPage(): React.JSX.Element {
       setError(null);
       const res = await fetchProjects({ limit: 50 });
       setProjects(res.data);
+
+      const withThumbs = res.data.filter((p) => Boolean(p.thumbnailUrl));
+      if (withThumbs.length > 0) {
+        const results = await Promise.allSettled(
+          withThumbs.map(async (p) => {
+            const preview = await fetchPreviewUrl(p.id);
+            return { id: p.id, url: preview.thumbnailUrl };
+          }),
+        );
+        const map: Record<string, string> = {};
+        for (const r of results) {
+          if (r.status === 'fulfilled' && r.value.url) {
+            map[r.value.id] = r.value.url;
+          }
+        }
+        setSignedThumbnails(map);
+      }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to load video projects');
     } finally {
@@ -143,11 +163,10 @@ export default function VideoLibraryPage(): React.JSX.Element {
       {/* Toast Notification */}
       {toast && (
         <div
-          className={`fixed bottom-6 right-6 z-50 flex items-center gap-3 rounded-lg px-4 py-3 text-sm shadow-xl ${
-            toast.type === 'success'
+          className={`fixed bottom-6 right-6 z-50 flex items-center gap-3 rounded-lg px-4 py-3 text-sm shadow-xl ${toast.type === 'success'
               ? 'bg-emerald-900 border border-emerald-700 text-emerald-100'
               : 'bg-rose-900 border border-rose-700 text-rose-100'
-          }`}
+            }`}
         >
           <span>{toast.message}</span>
           <button
@@ -226,21 +245,19 @@ export default function VideoLibraryPage(): React.JSX.Element {
             </span>
             <button
               onClick={() => setViewMode('grid')}
-              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                viewMode === 'grid'
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${viewMode === 'grid'
                   ? 'bg-indigo-600 text-white'
                   : 'bg-slate-800 text-slate-400 hover:text-white'
-              }`}
+                }`}
             >
               Grid
             </button>
             <button
               onClick={() => setViewMode('table')}
-              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                viewMode === 'table'
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${viewMode === 'table'
                   ? 'bg-indigo-600 text-white'
                   : 'bg-slate-800 text-slate-400 hover:text-white'
-              }`}
+                }`}
             >
               Table
             </button>
@@ -281,10 +298,13 @@ export default function VideoLibraryPage(): React.JSX.Element {
                 <div>
                   {/* Thumbnail / Poster Area */}
                   <div className="relative aspect-video w-full bg-slate-950 border-b border-slate-800 flex items-center justify-center overflow-hidden">
-                    {p.thumbnailUrl ? (
+                    {signedThumbnails[p.id] && !brokenThumbnails[p.id] ? (
                       <img
-                        src={p.thumbnailUrl}
+                        src={signedThumbnails[p.id]}
                         alt={p.title}
+                        onError={() =>
+                          setBrokenThumbnails((prev) => ({ ...prev, [p.id]: true }))
+                        }
                         className="h-full w-full object-cover group-hover:scale-105 transition duration-300"
                       />
                     ) : (
@@ -355,136 +375,141 @@ export default function VideoLibraryPage(): React.JSX.Element {
                     Delete
                   </button>
                 </div>
-              </div>
-            ))}
-          </div>
+              </div >
+            ))
+}
+          </div >
         ) : (
-          /* Table View */
-          <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/40">
-            <table className="w-full text-left text-xs text-slate-300">
-              <thead className="bg-slate-900/80 text-[11px] uppercase tracking-wider text-slate-400 border-b border-slate-800">
-                <tr>
-                  <th className="px-4 py-3">Project Title</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3">Format</th>
-                  <th className="px-4 py-3">Provider</th>
-                  <th className="px-4 py-3">Date</th>
-                  <th className="px-4 py-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/60">
-                {filteredProjects.map((p) => (
-                  <tr key={p.id} className="hover:bg-slate-800/30 transition">
-                    <td className="px-4 py-3 font-medium text-white max-w-xs truncate">
-                      <Link href={`/videos/${p.id}`} className="hover:text-indigo-400 transition">
-                        {p.title}
-                      </Link>
-                    </td>
-                    <td className="px-4 py-3">{getStatusBadge(p.status)}</td>
-                    <td className="px-4 py-3 font-mono">
-                      {p.totalDurationSeconds || p.targetDurationSeconds}s ({p.aspectRatio})
-                    </td>
-                    <td className="px-4 py-3 capitalize">{p.providerId}</td>
-                    <td className="px-4 py-3 text-slate-500">
-                      {p.createdAt ? new Date(p.createdAt).toLocaleDateString() : '—'}
-                    </td>
-                    <td className="px-4 py-3 text-right space-x-2">
-                      <Link
-                        href={`/videos/${p.id}`}
-                        className="rounded bg-slate-800 px-2.5 py-1 text-slate-200 hover:bg-slate-700"
-                      >
-                        Inspect
-                      </Link>
-                      {p.status === 'completed' && p.finalVideoUrl ? (
-                        <button
-                          onClick={() => handleDownload(p.id)}
-                          className="rounded bg-emerald-600/20 border border-emerald-500/30 px-2 py-1 text-emerald-300 hover:bg-emerald-600/30"
-                        >
-                          Download
-                        </button>
-                      ) : null}
-                      <button
-                        onClick={() => setDuplicateTarget(p)}
-                        className="rounded border border-slate-700 bg-slate-800/50 px-2 py-1 text-slate-300 hover:bg-slate-700"
-                      >
-                        Copy
-                      </button>
-                      <button
-                        onClick={() => setDeleteTarget(p)}
-                        className="rounded border border-rose-900/50 bg-rose-950/20 px-2 py-1 text-rose-400 hover:bg-rose-900/40"
-                      >
-                        Delete
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </main>
+  /* Table View */
+  <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/40">
+    <table className="w-full text-left text-xs text-slate-300">
+      <thead className="bg-slate-900/80 text-[11px] uppercase tracking-wider text-slate-400 border-b border-slate-800">
+        <tr>
+          <th className="px-4 py-3">Project Title</th>
+          <th className="px-4 py-3">Status</th>
+          <th className="px-4 py-3">Format</th>
+          <th className="px-4 py-3">Provider</th>
+          <th className="px-4 py-3">Date</th>
+          <th className="px-4 py-3 text-right">Actions</th>
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-slate-800/60">
+        {filteredProjects.map((p) => (
+          <tr key={p.id} className="hover:bg-slate-800/30 transition">
+            <td className="px-4 py-3 font-medium text-white max-w-xs truncate">
+              <Link href={`/videos/${p.id}`} className="hover:text-indigo-400 transition">
+                {p.title}
+              </Link>
+            </td>
+            <td className="px-4 py-3">{getStatusBadge(p.status)}</td>
+            <td className="px-4 py-3 font-mono">
+              {p.totalDurationSeconds || p.targetDurationSeconds}s ({p.aspectRatio})
+            </td>
+            <td className="px-4 py-3 capitalize">{p.providerId}</td>
+            <td className="px-4 py-3 text-slate-500">
+              {p.createdAt ? new Date(p.createdAt).toLocaleDateString() : '—'}
+            </td>
+            <td className="px-4 py-3 text-right space-x-2">
+              <Link
+                href={`/videos/${p.id}`}
+                className="rounded bg-slate-800 px-2.5 py-1 text-slate-200 hover:bg-slate-700"
+              >
+                Inspect
+              </Link>
+              {p.status === 'completed' && p.finalVideoUrl ? (
+                <button
+                  onClick={() => handleDownload(p.id)}
+                  className="rounded bg-emerald-600/20 border border-emerald-500/30 px-2 py-1 text-emerald-300 hover:bg-emerald-600/30"
+                >
+                  Download
+                </button>
+              ) : null}
+              <button
+                onClick={() => setDuplicateTarget(p)}
+                className="rounded border border-slate-700 bg-slate-800/50 px-2 py-1 text-slate-300 hover:bg-slate-700"
+              >
+                Copy
+              </button>
+              <button
+                onClick={() => setDeleteTarget(p)}
+                className="rounded border border-rose-900/50 bg-rose-950/20 px-2 py-1 text-rose-400 hover:bg-rose-900/40"
+              >
+                Delete
+              </button>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+)}
+      </main >
 
-      {/* Duplicate Project Modal */}
-      {duplicateTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
-            <h4 className="text-sm font-semibold text-white mb-2">
-              Duplicate Video Project
-            </h4>
-            <p className="text-xs text-slate-400 mb-5">
-              Create an editable copy of &quot;{duplicateTarget.title}&quot; with its script and scenes.
-            </p>
-            <div className="flex justify-end gap-2.5">
-              <button
-                onClick={() => setDuplicateTarget(null)}
-                className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-medium text-slate-300 hover:bg-slate-700"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleDuplicate}
-                disabled={actionLoading}
-                className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
-              >
-                {actionLoading ? 'Duplicating...' : 'Confirm Duplicate'}
-              </button>
-            </div>
-          </div>
+  {/* Duplicate Project Modal */ }
+{
+  duplicateTarget && (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+      <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
+        <h4 className="text-sm font-semibold text-white mb-2">
+          Duplicate Video Project
+        </h4>
+        <p className="text-xs text-slate-400 mb-5">
+          Create an editable copy of &quot;{duplicateTarget.title}&quot; with its script and scenes.
+        </p>
+        <div className="flex justify-end gap-2.5">
+          <button
+            onClick={() => setDuplicateTarget(null)}
+            className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-medium text-slate-300 hover:bg-slate-700"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={handleDuplicate}
+            disabled={actionLoading}
+            className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+          >
+            {actionLoading ? 'Duplicating...' : 'Confirm Duplicate'}
+          </button>
         </div>
-      )}
-
-      {/* Delete Project Modal */}
-      {deleteTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md rounded-2xl border border-rose-900/50 bg-slate-900 p-6 shadow-2xl">
-            <h4 className="text-sm font-semibold text-rose-400 mb-2">
-              Delete Video Project
-            </h4>
-            <p className="text-xs text-slate-300 mb-2">
-              Are you sure you want to delete &quot;{deleteTarget.title}&quot;?
-            </p>
-            <p className="text-[11px] text-rose-400/80 mb-5">
-              This will permanently remove the video project, scenes, and all associated media clips from storage.
-            </p>
-            <div className="flex justify-end gap-2.5">
-              <button
-                onClick={() => setDeleteTarget(null)}
-                className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-medium text-slate-300 hover:bg-slate-700"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleDelete}
-                disabled={actionLoading}
-                className="rounded-lg bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
-              >
-                {actionLoading ? 'Deleting...' : 'Delete Permanently'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      </div>
     </div>
+  )
+}
+
+{/* Delete Project Modal */ }
+{
+  deleteTarget && (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+      <div className="w-full max-w-md rounded-2xl border border-rose-900/50 bg-slate-900 p-6 shadow-2xl">
+        <h4 className="text-sm font-semibold text-rose-400 mb-2">
+          Delete Video Project
+        </h4>
+        <p className="text-xs text-slate-300 mb-2">
+          Are you sure you want to delete &quot;{deleteTarget.title}&quot;?
+        </p>
+        <p className="text-[11px] text-rose-400/80 mb-5">
+          This will permanently remove the video project, scenes, and all associated media clips from storage.
+        </p>
+        <div className="flex justify-end gap-2.5">
+          <button
+            onClick={() => setDeleteTarget(null)}
+            className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-medium text-slate-300 hover:bg-slate-700"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={handleDelete}
+            disabled={actionLoading}
+            className="rounded-lg bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
+          >
+            {actionLoading ? 'Deleting...' : 'Delete Permanently'}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+    </div >
   );
 }
 
