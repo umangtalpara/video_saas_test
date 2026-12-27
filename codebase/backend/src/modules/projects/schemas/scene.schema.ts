@@ -43,6 +43,9 @@ export class VideoScene {
   @Prop({ default: 'text_to_video' })
   generationMode!: string;
 
+  @Prop({ type: String, default: null })
+  referenceImageUrl!: string | null;
+
   @Prop({ default: '', trim: true })
   continuityNotes!: string;
 

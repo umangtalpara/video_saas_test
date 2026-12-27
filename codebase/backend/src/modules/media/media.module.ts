@@ -9,6 +9,7 @@ import { SafeDownloaderService } from '../generation/services/safe-downloader.se
 import { FFmpegRendererService } from './services/ffmpeg-renderer.service';
 import { SrtGeneratorService } from './services/srt-generator.service';
 import { VideoAssemblyService } from './services/video-assembly.service';
+import { TtsNarrationService } from './services/tts-narration.service';
 import { ProjectsModule } from '../projects/projects.module';
 
 @Module({
@@ -27,6 +28,7 @@ import { ProjectsModule } from '../projects/projects.module';
     FFmpegRendererService,
     SrtGeneratorService,
     VideoAssemblyService,
+    TtsNarrationService,
   ],
   exports: [
     MediaRepository,
@@ -36,6 +38,7 @@ import { ProjectsModule } from '../projects/projects.module';
     FFmpegRendererService,
     SrtGeneratorService,
     VideoAssemblyService,
+    TtsNarrationService,
   ],
 })
 export class MediaModule {}

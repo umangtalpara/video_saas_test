@@ -1,10 +1,12 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  IsBoolean,
   IsEnum,
   IsInt,
   IsNotEmpty,
   IsOptional,
   IsString,
+  IsUrl,
   Max,
   MaxLength,
   Min,
@@ -70,5 +72,41 @@ export class CreateProjectDto {
   @IsString()
   @IsOptional()
   resolution?: string;
+
+  @ApiPropertyOptional({ enum: ['text_to_video', 'image_to_video'], default: 'text_to_video' })
+  @IsEnum(['text_to_video', 'image_to_video'])
+  @IsOptional()
+  generationMode?: 'text_to_video' | 'image_to_video';
+
+  @ApiPropertyOptional({ example: 'https://bucket.s3.amazonaws.com/ref.png' })
+  @IsUrl()
+  @IsOptional()
+  referenceImageUrl?: string;
+
+  @ApiPropertyOptional({ example: 'https://bucket.s3.amazonaws.com/bg.mp3' })
+  @IsUrl()
+  @IsOptional()
+  audioTrackUrl?: string;
+
+  @ApiPropertyOptional({ default: false })
+  @IsBoolean()
+  @IsOptional()
+  burnSubtitles?: boolean;
+
+  @ApiPropertyOptional({ default: false })
+  @IsBoolean()
+  @IsOptional()
+  ttsEnabled?: boolean;
+
+  @ApiPropertyOptional({ enum: ['openai', 'elevenlabs', 'google'] })
+  @IsEnum(['openai', 'elevenlabs', 'google'])
+  @IsOptional()
+  ttsProvider?: 'openai' | 'elevenlabs' | 'google';
+
+  @ApiPropertyOptional({ example: 'alloy' })
+  @IsString()
+  @IsOptional()
+  @MaxLength(100)
+  ttsVoice?: string;
 }
 

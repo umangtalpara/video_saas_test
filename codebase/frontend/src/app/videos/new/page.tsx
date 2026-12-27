@@ -3,12 +3,19 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { createProject, generateProjectScript } from '../../../lib/api/projects';
+import {
+  createProject,
+  generateProjectScript,
+  uploadReferenceImage,
+  uploadAudioTrack,
+  generateTtsNarration,
+} from '../../../lib/api/projects';
 import { fetchProviders, fetchProviderModels } from '../../../lib/api/providers';
 import { fetchProviderConnections } from '../../../lib/api/provider-connections';
 import { AspectRatio } from '../../../types/projects';
 import { Provider, ProviderModel } from '../../../types/providers';
 import { ProviderConnection } from '../../../types/provider-connections';
+import { BillingBadge } from '../../../components/providers/billing-badge';
 
 const STYLES = [
   {
@@ -70,6 +77,22 @@ export default function VideoCreationWizardPage(): React.JSX.Element {
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>('9:16');
   const [resolution, setResolution] = useState<'360p' | '720p' | '1080p'>('720p');
   const [language, setLanguage] = useState('en');
+
+  // I2V Reference Image
+  const [generationMode, setGenerationMode] = useState<'text_to_video' | 'image_to_video'>('text_to_video');
+  const [referenceImageFile, setReferenceImageFile] = useState<File | null>(null);
+  const [referenceImagePreview, setReferenceImagePreview] = useState<string | null>(null);
+
+  // Audio & Subtitles
+  const [burnSubtitles, setBurnSubtitles] = useState<boolean>(false);
+  const [audioMode, setAudioMode] = useState<'none' | 'upload' | 'tts'>('none');
+  const [audioFile, setAudioFile] = useState<File | null>(null);
+  const [ttsProvider, setTtsProvider] = useState<'openai' | 'elevenlabs' | 'google'>('openai');
+  const [ttsVoice, setTtsVoice] = useState<string>('alloy');
+  const [ttsApiKey, setTtsApiKey] = useState<string>('');
+
+  // Cost / Billing Confirmation
+  const [paidConfirmed, setPaidConfirmed] = useState<boolean>(false);
 
   // Providers & Connections
   const [providers, setProviders] = useState<Provider[]>([]);
@@ -154,9 +177,53 @@ export default function VideoCreationWizardPage(): React.JSX.Element {
   const selectedProvider = integratedProviders.find(
     (p) => p.providerId === selectedProviderId,
   );
+  const selectedModel = availableModels.find((m) => m.modelId === selectedModelId);
+  const selectedConnection = providerConnections.find(
+    (c) => c.id === selectedConnectionId,
+  );
   const isPaidOrUnknown =
     selectedProvider?.billingClassification === 'paid' ||
     selectedProvider?.billingClassification === 'unknown';
+
+  const resolutionCostMultiplier = resolution === '360p' ? 0.35 : resolution === '1080p' ? 1.5 : 1;
+  const clipMaxSec = selectedModel?.maxDurationSeconds || 5;
+  const expectedScenes =
+    targetDuration <= clipMaxSec
+      ? 1
+      : Math.max(1, Math.ceil(targetDuration / Math.min(clipMaxSec, 5)));
+  const baseCostPerSec = selectedModel?.estimatedCostPerSecond ?? 0;
+  const estimatedCostLow = baseCostPerSec * targetDuration * resolutionCostMultiplier * 0.85;
+  const estimatedCostHigh = baseCostPerSec * targetDuration * resolutionCostMultiplier * 1.15;
+
+  const handleReferenceImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0] || null;
+    if (!file) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setError('Reference image must be JPEG, PNG, or WEBP.');
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setError('Reference image must be smaller than 10 MB.');
+      return;
+    }
+    setError(null);
+    setReferenceImageFile(file);
+    setGenerationMode('image_to_video');
+    const reader = new FileReader();
+    reader.onload = () => setReferenceImagePreview(typeof reader.result === 'string' ? reader.result : null);
+    reader.readAsDataURL(file);
+  };
+
+  const handleAudioFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0] || null;
+    if (!file) return;
+    if (file.size > 25 * 1024 * 1024) {
+      setError('Audio file must be smaller than 25 MB.');
+      return;
+    }
+    setError(null);
+    setAudioFile(file);
+  };
 
   const handleCreateAndPlan = async () => {
     if (!prompt.trim()) {
@@ -168,6 +235,11 @@ export default function VideoCreationWizardPage(): React.JSX.Element {
     if (!selectedProviderId || !selectedConnectionId) {
       setError('Please connect and select a provider API key first');
       setStep(3);
+      return;
+    }
+
+    if (isPaidOrUnknown && !paidConfirmed) {
+      setError('Please confirm the billing notice for this paid/unknown provider before continuing.');
       return;
     }
 
@@ -186,10 +258,35 @@ export default function VideoCreationWizardPage(): React.JSX.Element {
         providerId: selectedProviderId,
         providerConnectionId: selectedConnectionId || undefined,
         modelId: selectedModelId,
+        generationMode: referenceImageFile ? 'image_to_video' : generationMode,
+        burnSubtitles,
+        ttsEnabled: audioMode === 'tts',
+        ttsProvider: audioMode === 'tts' ? ttsProvider : undefined,
+        ttsVoice: audioMode === 'tts' ? ttsVoice : undefined,
       });
+
+      if (referenceImageFile) {
+        await uploadReferenceImage(project.id, referenceImageFile);
+      }
+
+      if (audioMode === 'upload' && audioFile) {
+        await uploadAudioTrack(project.id, audioFile);
+      }
 
       // Generate initial script plan
       await generateProjectScript(project.id);
+
+      if (audioMode === 'tts' && ttsApiKey.trim()) {
+        try {
+          await generateTtsNarration(project.id, {
+            provider: ttsProvider,
+            apiKey: ttsApiKey.trim(),
+            voice: ttsVoice.trim() || undefined,
+          });
+        } catch {
+          // Script succeeded; user can retry TTS from edit-script page
+        }
+      }
 
       // Navigate to Script Review screen
       router.push(`/videos/${project.id}/edit-script`);
@@ -305,6 +402,81 @@ export default function VideoCreationWizardPage(): React.JSX.Element {
                 </button>
               ))}
             </div>
+          </div>
+
+          {/* Optional Image-to-Video Reference Image */}
+          <div className="rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 dark:border-neutral-800 dark:bg-neutral-900/50">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold text-neutral-800 dark:text-neutral-200">
+                  Reference Image (Optional — Image-to-Video)
+                </p>
+                <p className="mt-0.5 text-[11px] text-neutral-500">
+                  Upload a first-frame or character reference (JPEG, PNG, WEBP, max 10 MB) to improve scene continuity.
+                </p>
+              </div>
+              <div className="flex items-center gap-1 rounded-lg border border-neutral-200 bg-white p-0.5 text-[11px] dark:border-neutral-700 dark:bg-neutral-950">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGenerationMode('text_to_video');
+                    setReferenceImageFile(null);
+                    setReferenceImagePreview(null);
+                  }}
+                  className={`rounded-md px-2.5 py-1 font-medium transition ${
+                    generationMode === 'text_to_video'
+                      ? 'bg-primary text-primary-foreground'
+                      : 'text-neutral-600 dark:text-neutral-400'
+                  }`}
+                >
+                  Text-to-Video
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGenerationMode('image_to_video')}
+                  className={`rounded-md px-2.5 py-1 font-medium transition ${
+                    generationMode === 'image_to_video'
+                      ? 'bg-primary text-primary-foreground'
+                      : 'text-neutral-600 dark:text-neutral-400'
+                  }`}
+                >
+                  Image-to-Video
+                </button>
+              </div>
+            </div>
+
+            {generationMode === 'image_to_video' && (
+              <div className="mt-3 flex flex-wrap items-center gap-4">
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-dashed border-neutral-300 bg-white px-4 py-2.5 text-xs font-medium text-neutral-700 transition hover:border-primary dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200">
+                  <span>{referenceImageFile ? `Selected: ${referenceImageFile.name}` : 'Choose Reference Image'}</span>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={handleReferenceImageChange}
+                    className="hidden"
+                  />
+                </label>
+                {referenceImagePreview && (
+                  <div className="relative flex items-center gap-2">
+                    <img
+                      src={referenceImagePreview}
+                      alt="Reference preview"
+                      className="h-14 w-14 rounded-lg border border-neutral-200 object-cover dark:border-neutral-700"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReferenceImageFile(null);
+                        setReferenceImagePreview(null);
+                      }}
+                      className="text-[11px] font-medium text-red-600 hover:underline dark:text-red-400"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -470,6 +642,126 @@ export default function VideoCreationWizardPage(): React.JSX.Element {
               <option value="de">German</option>
             </select>
           </div>
+
+          {/* Audio & Subtitles */}
+          <div className="space-y-4 rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 dark:border-neutral-800 dark:bg-neutral-900/50">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-xs font-semibold text-neutral-800 dark:text-neutral-200">
+                  Audio, Voiceover & Subtitles (Optional)
+                </p>
+                <p className="mt-0.5 text-[11px] text-neutral-500">
+                  Upload licensed background music/narration or generate BYOK TTS narration synced to your script.
+                </p>
+              </div>
+              <label className="flex items-center gap-2 text-xs font-medium text-neutral-700 dark:text-neutral-300">
+                <input
+                  type="checkbox"
+                  checked={burnSubtitles}
+                  onChange={(e) => setBurnSubtitles(e.target.checked)}
+                  className="h-4 w-4 rounded border-neutral-300 text-primary focus:ring-primary"
+                />
+                Burn Subtitles
+              </label>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                { id: 'none' as const, label: 'No Extra Audio' },
+                { id: 'upload' as const, label: 'Upload Music / Audio' },
+                { id: 'tts' as const, label: 'BYOK TTS Voiceover' },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setAudioMode(opt.id)}
+                  className={`rounded-lg border px-3 py-2 text-xs font-medium transition ${
+                    audioMode === opt.id
+                      ? 'border-primary bg-primary/10 text-primary'
+                      : 'border-neutral-200 bg-white text-neutral-700 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            {audioMode === 'upload' && (
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-dashed border-neutral-300 bg-white px-4 py-2 text-xs font-medium text-neutral-700 hover:border-primary dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200">
+                  <span>{audioFile ? `Selected: ${audioFile.name}` : 'Choose MP3 / WAV / M4A (max 25 MB)'}</span>
+                  <input
+                    type="file"
+                    accept="audio/mpeg,audio/mp3,audio/wav,audio/x-wav,audio/mp4,audio/m4a,audio/ogg"
+                    onChange={handleAudioFileChange}
+                    className="hidden"
+                  />
+                </label>
+                {audioFile && (
+                  <button
+                    type="button"
+                    onClick={() => setAudioFile(null)}
+                    className="text-[11px] font-medium text-red-600 hover:underline dark:text-red-400"
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
+            )}
+
+            {audioMode === 'tts' && (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div>
+                  <label className="block text-[11px] font-medium text-neutral-600 dark:text-neutral-400">
+                    TTS Provider
+                  </label>
+                  <select
+                    value={ttsProvider}
+                    onChange={(e) => {
+                      const next = e.target.value as 'openai' | 'elevenlabs' | 'google';
+                      setTtsProvider(next);
+                      setTtsVoice(
+                        next === 'elevenlabs'
+                          ? '21m00Tcm4TlvDq8ikWAM'
+                          : next === 'google'
+                            ? 'en-US-Standard-C'
+                            : 'alloy',
+                      );
+                    }}
+                    className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
+                  >
+                    <option value="openai">OpenAI TTS</option>
+                    <option value="elevenlabs">ElevenLabs</option>
+                    <option value="google">Google Cloud TTS</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-neutral-600 dark:text-neutral-400">
+                    Voice Name / ID
+                  </label>
+                  <input
+                    type="text"
+                    value={ttsVoice}
+                    onChange={(e) => setTtsVoice(e.target.value)}
+                    placeholder="alloy"
+                    className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-neutral-600 dark:text-neutral-400">
+                    BYOK TTS API Key (not saved)
+                  </label>
+                  <input
+                    type="password"
+                    value={ttsApiKey}
+                    onChange={(e) => setTtsApiKey(e.target.value)}
+                    placeholder="sk-..."
+                    className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -602,7 +894,94 @@ export default function VideoCreationWizardPage(): React.JSX.Element {
                   {selectedProvider?.displayName} ({selectedModelId})
                 </span>
               </div>
+              <div className="flex justify-between py-2">
+                <span className="text-neutral-500">Connected Key:</span>
+                <span className="font-medium text-neutral-800 dark:text-neutral-200">
+                  {selectedConnection?.displayName} ({selectedConnection?.maskedKey})
+                </span>
+              </div>
+              <div className="flex justify-between py-2">
+                <span className="text-neutral-500">Generation Mode:</span>
+                <span className="font-medium text-neutral-800 dark:text-neutral-200">
+                  {referenceImageFile ? `Image-to-Video (${referenceImageFile.name})` : generationMode === 'image_to_video' ? 'Image-to-Video' : 'Text-to-Video'}
+                </span>
+              </div>
+              <div className="flex justify-between py-2">
+                <span className="text-neutral-500">Audio & Subtitles:</span>
+                <span className="font-medium text-neutral-800 dark:text-neutral-200">
+                  {audioMode === 'upload' && audioFile
+                    ? `Uploaded: ${audioFile.name}`
+                    : audioMode === 'tts'
+                      ? `BYOK TTS (${ttsProvider} / ${ttsVoice})`
+                      : 'None'}
+                  {burnSubtitles ? ' • Subtitles ON' : ''}
+                </span>
+              </div>
             </div>
+          </div>
+
+          {/* Live Cost & Quota Preview Card */}
+          <div className="rounded-xl border border-neutral-200 bg-white p-5 shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">
+                Estimated Cost & Quota Preview
+              </h3>
+              {selectedProvider && (
+                <BillingBadge classification={selectedProvider.billingClassification} />
+              )}
+            </div>
+
+            <div className="mt-3 grid grid-cols-1 gap-3 text-xs sm:grid-cols-3">
+              <div className="rounded-lg bg-neutral-50 p-3 dark:bg-neutral-950/60">
+                <span className="block text-[11px] text-neutral-500">Expected Scene Requests</span>
+                <span className="mt-1 block text-base font-bold text-neutral-900 dark:text-neutral-100">
+                  {expectedScenes} {expectedScenes === 1 ? 'clip' : 'clips'}
+                </span>
+                <span className="text-[10px] text-neutral-500">Up to {clipMaxSec}s per clip</span>
+              </div>
+              <div className="rounded-lg bg-neutral-50 p-3 dark:bg-neutral-950/60">
+                <span className="block text-[11px] text-neutral-500">Estimated Provider Cost</span>
+                <span className="mt-1 block text-base font-bold text-neutral-900 dark:text-neutral-100">
+                  {baseCostPerSec > 0
+                    ? `$${estimatedCostLow.toFixed(2)} – $${estimatedCostHigh.toFixed(2)}`
+                    : 'Not available'}
+                </span>
+                <span className="text-[10px] text-neutral-500">
+                  Estimate only ({resolution}, billed by provider)
+                </span>
+              </div>
+              <div className="rounded-lg bg-neutral-50 p-3 dark:bg-neutral-950/60">
+                <span className="block text-[11px] text-neutral-500">Quota Status</span>
+                <span className="mt-1 block text-sm font-semibold text-neutral-900 dark:text-neutral-100">
+                  {selectedModel?.freeQuotaEligible
+                    ? 'Free-quota eligible'
+                    : 'Verify in provider console'}
+                </span>
+                <span className="text-[10px] text-neutral-500">
+                  Live balance not exposed by API
+                </span>
+              </div>
+            </div>
+
+            {isPaidOrUnknown && (
+              <div className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                <p className="font-semibold">
+                  Explicit Confirmation Required — {selectedProvider?.billingClassification.toUpperCase()} Provider
+                </p>
+                <p className="mt-1 text-[11px] text-amber-800 dark:text-amber-300">
+                  VideoForge AI uses your BYOK key directly and never switches to a platform key. Cost estimates are approximate and not guaranteed billing totals.
+                </p>
+                <label className="mt-2.5 flex items-center gap-2 font-medium">
+                  <input
+                    type="checkbox"
+                    checked={paidConfirmed}
+                    onChange={(e) => setPaidConfirmed(e.target.checked)}
+                    className="h-4 w-4 rounded border-amber-400 text-primary focus:ring-primary"
+                  />
+                  I understand my connected provider account may be billed for these requests.
+                </label>
+              </div>
+            )}
           </div>
 
           <div className="rounded-xl bg-primary/5 p-4 text-xs text-primary dark:bg-primary/10">
@@ -661,7 +1040,7 @@ export default function VideoCreationWizardPage(): React.JSX.Element {
           <button
             type="button"
             onClick={() => void handleCreateAndPlan()}
-            disabled={loading}
+            disabled={loading || (isPaidOrUnknown && !paidConfirmed)}
             className="rounded-lg bg-primary px-6 py-2.5 text-xs font-semibold text-primary-foreground shadow hover:opacity-90 disabled:opacity-50"
           >
             {loading ? 'Generating Script Plan...' : 'Generate Video Script 🎬'}

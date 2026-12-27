@@ -189,6 +189,64 @@ export async function fetchScenePreviewUrl(
   return response.data;
 }
 
+export async function uploadReferenceImage(
+  projectId: string,
+  file: File,
+): Promise<{ referenceImageUrl: string; s3Key: string; fileSizeBytes: number; generationMode: string }> {
+  const formData = new FormData();
+  formData.append('file', file);
+  const response = await apiClient.post<{
+    referenceImageUrl: string;
+    s3Key: string;
+    fileSizeBytes: number;
+    generationMode: string;
+  }>(`/projects/${projectId}/reference-image`, formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
+  return response.data;
+}
+
+export async function uploadAudioTrack(
+  projectId: string,
+  file: File,
+): Promise<{ audioTrackUrl: string; s3Key: string; fileSizeBytes: number }> {
+  const formData = new FormData();
+  formData.append('file', file);
+  const response = await apiClient.post<{
+    audioTrackUrl: string;
+    s3Key: string;
+    fileSizeBytes: number;
+  }>(`/projects/${projectId}/audio-track`, formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
+  return response.data;
+}
+
+export async function generateTtsNarration(
+  projectId: string,
+  payload: {
+    provider: 'openai' | 'elevenlabs' | 'google';
+    apiKey: string;
+    voice?: string;
+    text?: string;
+  },
+): Promise<{
+  audioTrackUrl: string;
+  s3Key: string;
+  fileSizeBytes: number;
+  provider: string;
+  voice: string;
+}> {
+  const response = await apiClient.post<{
+    audioTrackUrl: string;
+    s3Key: string;
+    fileSizeBytes: number;
+    provider: string;
+    voice: string;
+  }>(`/projects/${projectId}/tts-narration`, payload);
+  return response.data;
+}
+
 export async function retryProjectRender(
   projectId: string,
 ): Promise<{ message: string; projectId: string; status: string }> {

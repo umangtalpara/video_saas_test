@@ -37,6 +37,16 @@ export class ProjectsService {
         .trim() ||
       'Untitled Video';
 
+    const metadata: Record<string, unknown> = {};
+    if (dto.resolution) metadata['resolution'] = dto.resolution;
+    if (dto.generationMode) metadata['generationMode'] = dto.generationMode;
+    if (dto.referenceImageUrl) metadata['referenceImageUrl'] = dto.referenceImageUrl;
+    if (dto.audioTrackUrl) metadata['audioTrackUrl'] = dto.audioTrackUrl;
+    if (dto.burnSubtitles !== undefined) metadata['burnSubtitles'] = dto.burnSubtitles;
+    if (dto.ttsEnabled !== undefined) metadata['ttsEnabled'] = dto.ttsEnabled;
+    if (dto.ttsProvider) metadata['ttsProvider'] = dto.ttsProvider;
+    if (dto.ttsVoice) metadata['ttsVoice'] = dto.ttsVoice;
+
     const projectData: Partial<VideoProject> = {
       userId: new Types.ObjectId(userId),
       title,
@@ -54,7 +64,7 @@ export class ProjectsService {
       totalDurationSeconds: 0,
       scenesCount: 0,
       scriptApproved: false,
-      metadata: dto.resolution ? { resolution: dto.resolution } : {},
+      metadata,
     };
 
     const created = await this.repository.create(projectData);

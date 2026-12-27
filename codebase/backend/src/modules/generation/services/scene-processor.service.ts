@@ -80,12 +80,31 @@ export class SceneProcessorService {
       const adapter = this.adapterRegistry.getAdapter(providerId);
 
       const requestedResolution = typeof project.metadata?.['resolution'] === 'string' ? project.metadata['resolution'] : undefined;
+      const projectReferenceImage =
+        typeof project.metadata?.['referenceImageUrl'] === 'string' && project.metadata['referenceImageUrl'].trim().length > 0
+          ? project.metadata['referenceImageUrl'].trim()
+          : undefined;
+      const referenceImageUrl =
+        (typeof scene.referenceImageUrl === 'string' && scene.referenceImageUrl.trim().length > 0
+          ? scene.referenceImageUrl.trim()
+          : undefined) || projectReferenceImage;
+      const generationMode =
+        (typeof scene.generationMode === 'string' && scene.generationMode !== 'text_to_video'
+          ? scene.generationMode
+          : undefined) ||
+        (typeof project.metadata?.['generationMode'] === 'string'
+          ? project.metadata['generationMode']
+          : undefined) ||
+        (referenceImageUrl ? 'image_to_video' : 'text_to_video');
+
       const accepted = await adapter.generateVideo(
         credentials,
         {
           modelId: scene.modelId || project.modelId, prompt: scene.visualPrompt, negativePrompt: scene.negativePrompt,
           aspectRatio: project.aspectRatio || '16:9', durationSeconds: scene.plannedDurationSeconds || 5,
           ...(requestedResolution ? { resolution: requestedResolution } : {}),
+          ...(referenceImageUrl ? { imageUrl: referenceImageUrl } : {}),
+          metadata: { generationMode },
         },
         `scene-${sceneId}-${Date.now()}`,
       );

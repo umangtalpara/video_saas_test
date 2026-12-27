@@ -71,6 +71,13 @@ export interface CreateProjectInput {
   providerId?: string;
   providerConnectionId?: string;
   modelId?: string;
+  generationMode?: 'text_to_video' | 'image_to_video';
+  referenceImageUrl?: string;
+  audioTrackUrl?: string;
+  burnSubtitles?: boolean;
+  ttsEnabled?: boolean;
+  ttsProvider?: 'openai' | 'elevenlabs' | 'google';
+  ttsVoice?: string;
 }
 
 export interface UpdateProjectInput {
