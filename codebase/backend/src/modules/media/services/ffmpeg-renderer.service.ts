@@ -116,10 +116,84 @@ export class FFmpegRendererService {
     return outputPath;
   }
 
+  private getBundledFfprobePath(): string | null {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const mod: unknown = require('ffprobe-static');
+      if (typeof mod === 'object' && mod !== null && 'path' in mod) {
+        const p = (mod as { path?: unknown }).path;
+        if (typeof p === 'string' && p.length > 0) return p;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  public async hasAudioStream(filePath: string): Promise<boolean> {
+    if (process.env['NODE_ENV'] === 'test') {
+      return true;
+    }
+    const probeBin = (await this.canRunBinary('ffprobe'))
+      ? 'ffprobe'
+      : this.getBundledFfprobePath();
+    if (!probeBin) {
+      return true;
+    }
+
+    return new Promise<boolean>((resolve) => {
+      const proc = spawn(probeBin, [
+        '-v', 'error',
+        '-select_streams', 'a',
+        '-show_entries', 'stream=codec_type',
+        '-of', 'csv=p=0',
+        filePath,
+      ]);
+      let stdout = '';
+      proc.stdout.on('data', (chunk) => {
+        stdout += chunk.toString();
+      });
+      proc.on('error', () => resolve(true));
+      proc.on('close', (code) => {
+        if (code !== 0) {
+          resolve(true);
+          return;
+        }
+        resolve(stdout.trim().length > 0);
+      });
+    });
+  }
+
+  public async normalizeClip(
+    inputPath: string,
+    outputPath: string,
+    aspectRatio: string = '16:9',
+    resolution?: string,
+  ): Promise<string> {
+    const isAvail = await this.isFFmpegAvailable();
+    if (!isAvail) {
+      this.assertFFmpegOrTestMode();
+      await fs.copyFile(inputPath, outputPath);
+      return outputPath;
+    }
+
+    const hasAudio = await this.hasAudioStream(inputPath);
+    const args = FFmpegCommandBuilder.buildNormalizeArgs(
+      inputPath,
+      outputPath,
+      aspectRatio,
+      hasAudio,
+      resolution,
+    );
+    await this.runFFmpeg(args);
+    return outputPath;
+  }
+
   public async mixAudioTrack(
     videoPath: string,
     audioPath: string,
     outputPath: string,
+    hasVideoAudio?: boolean,
   ): Promise<string> {
     const isAvail = await this.isFFmpegAvailable();
     if (!isAvail) {
@@ -128,7 +202,14 @@ export class FFmpegRendererService {
       return outputPath;
     }
 
-    const args = FFmpegCommandBuilder.buildAudioMixArgs(videoPath, audioPath, outputPath);
+    const resolvedHasAudio =
+      hasVideoAudio !== undefined ? hasVideoAudio : await this.hasAudioStream(videoPath);
+    const args = FFmpegCommandBuilder.buildAudioMixArgs(
+      videoPath,
+      audioPath,
+      outputPath,
+      resolvedHasAudio,
+    );
     await this.runFFmpeg(args);
     return outputPath;
   }

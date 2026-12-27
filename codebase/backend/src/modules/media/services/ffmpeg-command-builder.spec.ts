@@ -19,6 +19,18 @@ describe('FFmpegCommandBuilder', () => {
       expect(dim.width).toBe(1080);
       expect(dim.height).toBe(1080);
     });
+
+    it('should return 1920x1080 for 16:9 at 1080p', () => {
+      const dim = FFmpegCommandBuilder.getDimensions('16:9', '1080p');
+      expect(dim.width).toBe(1920);
+      expect(dim.height).toBe(1080);
+    });
+
+    it('should return 1080x1920 for 9:16 at 1080p', () => {
+      const dim = FFmpegCommandBuilder.getDimensions('9:16', '1080p');
+      expect(dim.width).toBe(1080);
+      expect(dim.height).toBe(1920);
+    });
   });
 
   describe('buildNormalizeArgs', () => {
@@ -29,6 +41,28 @@ describe('FFmpegCommandBuilder', () => {
       expect(args).toContain('libx264');
       expect(args).toContain('aac');
       expect(args[args.length - 1]).toBe('/out.mp4');
+    });
+
+    it('should inject silent audio track when source clip has no audio', () => {
+      const args = FFmpegCommandBuilder.buildNormalizeArgs('/in.mp4', '/out.mp4', '9:16', false);
+      expect(args).toContain('lavfi');
+      expect(args).toContain('anullsrc=channel_layout=stereo:sample_rate=44100');
+      expect(args).toContain('-shortest');
+    });
+  });
+
+  describe('buildAudioMixArgs', () => {
+    it('should use amix when video already has an audio stream', () => {
+      const args = FFmpegCommandBuilder.buildAudioMixArgs('/v.mp4', '/a.mp3', '/out.mp4', true);
+      expect(args).toContain('-filter_complex');
+      expect(args.join(' ')).toContain('amix=inputs=2');
+    });
+
+    it('should map uploaded audio directly when video has no audio stream', () => {
+      const args = FFmpegCommandBuilder.buildAudioMixArgs('/v.mp4', '/a.mp3', '/out.mp4', false);
+      expect(args).not.toContain('-filter_complex');
+      expect(args).toContain('1:a');
+      expect(args).toContain('-shortest');
     });
   });
 

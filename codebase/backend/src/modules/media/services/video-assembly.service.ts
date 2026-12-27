@@ -5,6 +5,7 @@ import * as os from 'os';
 import { ProjectsRepository } from '../../projects/projects.repository';
 import { SafeDownloaderService } from '../../generation/services/safe-downloader.service';
 import { FFmpegRendererService } from './ffmpeg-renderer.service';
+import { FFmpegCommandBuilder } from './ffmpeg-command-builder';
 import { SrtGeneratorService } from './srt-generator.service';
 import { S3StorageService } from './s3-storage.service';
 import { MediaRepository } from '../media.repository';
@@ -46,13 +47,21 @@ export class VideoAssemblyService {
       await fs.mkdir(workDir, { recursive: true });
 
       const scenes = await this.projectsRepository.findScenesForProject(projectId);
-      const completedScenes = scenes.filter((s) => s.status === SceneStatus.COMPLETED);
+      const completedScenes = scenes
+        .filter((s) => s.status === SceneStatus.COMPLETED)
+        .sort((a, b) => a.sceneNumber - b.sceneNumber);
 
       if (completedScenes.length === 0) {
         throw new Error('Cannot assemble project with 0 completed scenes');
       }
 
-      // Download scene clips to temp files
+      const requestedResolution =
+        typeof project.metadata?.['resolution'] === 'string'
+          ? project.metadata['resolution']
+          : undefined;
+      const targetAspectRatio = project.aspectRatio || '9:16';
+
+      // Download & normalize scene clips to temp files so mixed providers/codecs concat cleanly
       const clipPaths: string[] = [];
       let totalDuration = 0;
 
@@ -65,15 +74,27 @@ export class VideoAssemblyService {
           throw new Error(`Completed scene ${scene.sceneNumber} is missing videoAssetUrl`);
         }
 
-        const clipFile = path.join(workDir, `scene-${i + 1}.mp4`);
+        const rawClipFile = path.join(workDir, `scene-${i + 1}-raw.mp4`);
+        const normalizedClipFile = path.join(workDir, `scene-${i + 1}.mp4`);
         let downloadUrl = scene.videoAssetUrl;
         if (downloadUrl.includes('.amazonaws.com/') && !downloadUrl.includes('X-Amz-Signature=')) {
           const s3Key = new URL(downloadUrl).pathname.replace(/^\/+/, '');
           downloadUrl = await this.s3Storage.generatePresignedGetUrl(s3Key, 3600);
         }
         const { buffer } = await this.safeDownloader.downloadVideoBuffer(downloadUrl);
-        await fs.writeFile(clipFile, buffer);
-        clipPaths.push(clipFile);
+        await fs.writeFile(rawClipFile, buffer);
+
+        if (this.ffmpegRenderer.normalizeClip) {
+          await this.ffmpegRenderer.normalizeClip(
+            rawClipFile,
+            normalizedClipFile,
+            targetAspectRatio,
+            requestedResolution,
+          );
+          clipPaths.push(normalizedClipFile);
+        } else {
+          clipPaths.push(rawClipFile);
+        }
       }
 
       // Concat clips
@@ -132,6 +153,11 @@ export class VideoAssemblyService {
       const videoUpload = await this.s3Storage.uploadBuffer(finalS3Key, finalVideoBuffer, 'video/mp4');
       const thumbUpload = await this.s3Storage.uploadBuffer(thumbS3Key, thumbBuffer, 'image/jpeg');
 
+      const finalDims = FFmpegCommandBuilder.getDimensions(
+        targetAspectRatio,
+        requestedResolution,
+      );
+
       await this.mediaRepository.create({
         userId: project.userId,
         projectId: project._id,
@@ -141,7 +167,7 @@ export class VideoAssemblyService {
         publicUrl: videoUpload.publicUrl,
         fileSizeBytes: videoUpload.fileSizeBytes,
         durationSeconds: totalDuration,
-        resolution: project.aspectRatio === '9:16' ? '720x1280' : '1280x720',
+        resolution: `${finalDims.width}x${finalDims.height}`,
         codec: 'h264',
       });
 

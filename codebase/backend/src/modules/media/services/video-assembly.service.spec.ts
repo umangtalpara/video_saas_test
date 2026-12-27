@@ -55,6 +55,7 @@ describe('VideoAssemblyService', () => {
     };
 
     mockFFmpegRenderer = {
+      normalizeClip: jest.fn().mockResolvedValue('/tmp/scene-1.mp4'),
       concatenateClips: jest.fn().mockResolvedValue('/tmp/concat.mp4'),
       burnSubtitles: jest.fn().mockResolvedValue('/tmp/final.mp4'),
       extractThumbnail: jest.fn().mockResolvedValue('/tmp/thumb.jpg'),
@@ -94,10 +95,17 @@ describe('VideoAssemblyService', () => {
     await service.assembleProject(mockProject);
 
     expect(mockProjectsRepo.findScenesForProject).toHaveBeenCalledWith(projectId);
+    expect(mockFFmpegRenderer.normalizeClip).toHaveBeenCalledTimes(1);
     expect(mockFFmpegRenderer.concatenateClips).toHaveBeenCalled();
     expect(mockFFmpegRenderer.burnSubtitles).not.toHaveBeenCalled();
     expect(mockFFmpegRenderer.extractThumbnail).toHaveBeenCalled();
     expect(mockS3Storage.uploadBuffer).toHaveBeenCalledTimes(2);
+
+    expect(mockMediaRepo.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        resolution: '1280x720',
+      }),
+    );
 
     expect(mockProjectsRepo.updateByIdAndUser).toHaveBeenCalledWith(
       projectId,
@@ -105,6 +113,21 @@ describe('VideoAssemblyService', () => {
       expect.objectContaining({
         status: ProjectStatus.COMPLETED,
         finalVideoUrl: `https://cdn.videoforge.ai/users/${userId}/projects/${projectId}/final/render.mp4`,
+      }),
+    );
+  });
+
+  it('should record 1080x1080 resolution for 1:1 square projects', async () => {
+    const squareProject = {
+      ...mockProject,
+      aspectRatio: '1:1',
+    } as unknown as VideoProjectDocument;
+
+    await service.assembleProject(squareProject);
+
+    expect(mockMediaRepo.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        resolution: '1080x1080',
       }),
     );
   });
