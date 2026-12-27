@@ -12,6 +12,7 @@ import { ProvidersRepository } from '../../providers/providers.repository';
 import { SceneProcessorService } from './scene-processor.service';
 import { ProjectStatus } from '../../projects/schemas/project.schema';
 import { SceneStatus } from '../../projects/schemas/scene.schema';
+import { RetrySceneDto } from '../dto/retry-scene.dto';
 
 const MAX_CONCURRENT_SCENES = 2;
 
@@ -82,7 +83,12 @@ export class GenerationQueueService {
     setImmediate(() => this.processQueueTick());
   }
 
-  public async retryScene(projectId: string, sceneId: string, userId: string): Promise<void> {
+  public async retryScene(
+    projectId: string,
+    sceneId: string,
+    userId: string,
+    overrides?: RetrySceneDto,
+  ): Promise<void> {
     const project = await this.projectsRepository.findByIdAndUser(projectId, userId);
     if (!project) throw new NotFoundException('Project not found');
 
@@ -90,12 +96,35 @@ export class GenerationQueueService {
     const scene = scenes.find((s) => s._id.toString() === sceneId);
     if (!scene) throw new NotFoundException('Scene not found in project');
 
-    await this.assertProviderEnabled(scene.providerId || project.providerId);
+    const targetProviderId = overrides?.providerId?.trim() || scene.providerId || project.providerId;
+    await this.assertProviderEnabled(targetProviderId);
 
-    await this.projectsRepository.updateScene(sceneId, projectId, userId, {
+    const updatePayload: Record<string, unknown> = {
       status: SceneStatus.QUEUED,
       errorMessage: '',
-    });
+    };
+
+    if (overrides?.visualPrompt !== undefined) {
+      const trimmed = overrides.visualPrompt.trim();
+      if (!trimmed) {
+        throw new BadRequestException('Visual prompt cannot be empty');
+      }
+      updatePayload['visualPrompt'] = trimmed;
+    }
+
+    if (overrides?.negativePrompt !== undefined) {
+      updatePayload['negativePrompt'] = overrides.negativePrompt.trim();
+    }
+
+    if (overrides?.providerId !== undefined) {
+      updatePayload['providerId'] = overrides.providerId.trim();
+    }
+
+    if (overrides?.modelId !== undefined) {
+      updatePayload['modelId'] = overrides.modelId.trim();
+    }
+
+    await this.projectsRepository.updateScene(sceneId, projectId, userId, updatePayload);
 
     if (project.status === ProjectStatus.FAILED) {
       await this.projectsRepository.updateByIdAndUser(projectId, userId, {

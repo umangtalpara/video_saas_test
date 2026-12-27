@@ -128,6 +128,64 @@ describe('GenerationQueueService', () => {
         expect.objectContaining({ status: ProjectStatus.GENERATING }),
       );
     });
+
+    it('should persist optional visualPrompt, negativePrompt, providerId and modelId overrides', async () => {
+      (mockProjectsRepository.findByIdAndUser as jest.Mock).mockResolvedValue({
+        _id: new Types.ObjectId(projectId),
+        userId: new Types.ObjectId(userId),
+        providerId: 'wan',
+        status: ProjectStatus.COMPLETED,
+      });
+      (mockProjectsRepository.findScenesForProject as jest.Mock).mockResolvedValue([
+        {
+          _id: new Types.ObjectId(sceneId),
+          status: SceneStatus.COMPLETED,
+          sceneNumber: 1,
+          providerId: 'wan',
+        },
+      ]);
+
+      await service.retryScene(projectId, sceneId, userId, {
+        visualPrompt: '  Updated sunrise over ocean  ',
+        negativePrompt: 'blurry, watermark',
+        providerId: 'google-ai',
+        modelId: 'veo-2',
+      });
+
+      expect(mockProvidersRepository.findProviderById).toHaveBeenCalledWith('google-ai');
+      expect(mockProjectsRepository.updateScene).toHaveBeenCalledWith(
+        sceneId,
+        projectId,
+        userId,
+        {
+          status: SceneStatus.QUEUED,
+          errorMessage: '',
+          visualPrompt: 'Updated sunrise over ocean',
+          negativePrompt: 'blurry, watermark',
+          providerId: 'google-ai',
+          modelId: 'veo-2',
+        },
+      );
+    });
+
+    it('should reject empty visualPrompt override', async () => {
+      (mockProjectsRepository.findByIdAndUser as jest.Mock).mockResolvedValue({
+        _id: new Types.ObjectId(projectId),
+        userId: new Types.ObjectId(userId),
+        status: ProjectStatus.FAILED,
+      });
+      (mockProjectsRepository.findScenesForProject as jest.Mock).mockResolvedValue([
+        {
+          _id: new Types.ObjectId(sceneId),
+          status: SceneStatus.FAILED,
+          sceneNumber: 1,
+        },
+      ]);
+
+      await expect(
+        service.retryScene(projectId, sceneId, userId, { visualPrompt: '   ' }),
+      ).rejects.toThrow(BadRequestException);
+    });
   });
 
   describe('cancelProject', () => {

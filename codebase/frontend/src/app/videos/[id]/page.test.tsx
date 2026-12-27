@@ -192,7 +192,9 @@ describe('ProjectDetailsPage', () => {
     fireEvent.click(screen.getByText('Regenerate Clip'));
 
     await waitFor(() => {
-      expect(projectsApi.retrySceneGeneration).toHaveBeenCalledWith('proj-123', 'scene-1');
+      expect(projectsApi.retrySceneGeneration).toHaveBeenCalledWith('proj-123', 'scene-1', {
+        visualPrompt: 'Drone shot of neon skyscrapers',
+      });
     });
   });
 

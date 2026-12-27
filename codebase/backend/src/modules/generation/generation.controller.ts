@@ -1,4 +1,5 @@
 import {
+  Body,
   Controller,
   Get,
   HttpCode,
@@ -20,6 +21,7 @@ import { GenerationQueueService } from './services/generation-queue.service';
 import { ProjectsRepository } from '../projects/projects.repository';
 import { SceneStatus } from '../projects/schemas/scene.schema';
 import { UsageLimitsGuard } from '../usage/guards/usage-limits.guard';
+import { RetrySceneDto } from './dto/retry-scene.dto';
 
 @ApiTags('Generation')
 @Controller('projects')
@@ -49,15 +51,17 @@ export class GenerationController {
   }
 
   @Post(':id/scenes/:sceneId/retry')
+  @UseGuards(UsageLimitsGuard)
   @HttpCode(HttpStatus.ACCEPTED)
-  @ApiOperation({ summary: 'Retry generation for a failed scene' })
+  @ApiOperation({ summary: 'Retry or regenerate a scene with optional prompt/provider overrides' })
   @ApiResponse({ status: 202, description: 'Scene retry accepted' })
   public async retryScene(
     @Param('id') projectId: string,
     @Param('sceneId') sceneId: string,
     @CurrentUser('sub') userId: string,
+    @Body() dto?: RetrySceneDto,
   ): Promise<{ message: string; sceneId: string }> {
-    await this.queueService.retryScene(projectId, sceneId, userId);
+    await this.queueService.retryScene(projectId, sceneId, userId, dto);
     return { message: 'Scene retry queued successfully', sceneId };
   }
 

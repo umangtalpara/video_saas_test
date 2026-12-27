@@ -111,12 +111,21 @@ export async function startGeneration(
   return response.data;
 }
 
+export interface RetrySceneInput {
+  visualPrompt?: string;
+  negativePrompt?: string;
+  providerId?: string;
+  modelId?: string;
+}
+
 export async function retrySceneGeneration(
   projectId: string,
   sceneId: string,
+  overrides?: RetrySceneInput,
 ): Promise<{ message: string; sceneId: string }> {
   const response = await apiClient.post<{ message: string; sceneId: string }>(
     `/projects/${projectId}/scenes/${sceneId}/retry`,
+    overrides,
   );
   return response.data;
 }

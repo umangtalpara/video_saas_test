@@ -240,9 +240,16 @@ export default function ProjectDetailsPage(): React.JSX.Element {
 
   const handleConfirmRegenerate = async () => {
     if (!regenerateScene) return;
+    const trimmedPrompt = regeneratePrompt.trim();
+    if (!trimmedPrompt) {
+      setToast({ message: 'Visual prompt cannot be empty', type: 'error' });
+      return;
+    }
     try {
       setActionLoading(true);
-      await retrySceneGeneration(projectId, regenerateScene.id);
+      await retrySceneGeneration(projectId, regenerateScene.id, {
+        visualPrompt: trimmedPrompt,
+      });
       setToast({ message: 'Scene prompt updated and queued for generation', type: 'success' });
       setRegenerateScene(null);
       await loadData();

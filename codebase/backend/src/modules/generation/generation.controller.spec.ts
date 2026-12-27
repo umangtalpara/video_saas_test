@@ -67,7 +67,19 @@ describe('GenerationController', () => {
   it('should retry failed scene', async () => {
     const res = await controller.retryScene(projectId, sceneId, userId);
     expect(res.sceneId).toBe(sceneId);
-    expect(mockQueueService.retryScene).toHaveBeenCalledWith(projectId, sceneId, userId);
+    expect(mockQueueService.retryScene).toHaveBeenCalledWith(projectId, sceneId, userId, undefined);
+  });
+
+  it('should pass prompt and provider overrides when retrying a scene', async () => {
+    const dto = {
+      visualPrompt: 'Updated cinematic shot',
+      negativePrompt: 'blurry',
+      providerId: 'google-ai',
+      modelId: 'veo-2',
+    };
+    const res = await controller.retryScene(projectId, sceneId, userId, dto);
+    expect(res.sceneId).toBe(sceneId);
+    expect(mockQueueService.retryScene).toHaveBeenCalledWith(projectId, sceneId, userId, dto);
   });
 
   it('should cancel generation', async () => {
