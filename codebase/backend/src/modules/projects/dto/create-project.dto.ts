@@ -65,5 +65,10 @@ export class CreateProjectDto {
   @IsString()
   @IsOptional()
   modelId?: string;
+
+  @ApiPropertyOptional({ example: '720p', enum: ['360p', '720p', '1080p', '4k'], default: '720p' })
+  @IsString()
+  @IsOptional()
+  resolution?: string;
 }
 

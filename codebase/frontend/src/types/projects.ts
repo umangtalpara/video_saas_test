@@ -65,6 +65,7 @@ export interface CreateProjectInput {
   prompt: string;
   targetDurationSeconds?: number;
   aspectRatio?: AspectRatio;
+  resolution?: '360p' | '720p' | '1080p';
   language?: string;
   style?: string;
   providerId?: string;
@@ -77,6 +78,7 @@ export interface UpdateProjectInput {
   prompt?: string;
   targetDurationSeconds?: number;
   aspectRatio?: AspectRatio;
+  resolution?: '360p' | '720p' | '1080p';
   language?: string;
   style?: string;
   providerId?: string;

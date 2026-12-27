@@ -43,6 +43,7 @@ export default function VideoCreationWizardPage(): React.JSX.Element {
   const [isCustomDuration, setIsCustomDuration] = useState<boolean>(false);
   const [customDurationInput, setCustomDurationInput] = useState<string>('15');
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>('9:16');
+  const [resolution, setResolution] = useState<'360p' | '720p' | '1080p'>('720p');
   const [language, setLanguage] = useState('en');
 
   // Providers & Connections
@@ -154,6 +155,7 @@ export default function VideoCreationWizardPage(): React.JSX.Element {
         prompt: prompt.trim(),
         targetDurationSeconds: targetDuration,
         aspectRatio,
+        resolution,
         language,
         style,
         providerId: selectedProviderId,
@@ -385,6 +387,33 @@ export default function VideoCreationWizardPage(): React.JSX.Element {
                   onClick={() => setAspectRatio(item.ratio)}
                   className={`rounded-xl border p-3 text-left transition ${
                     aspectRatio === item.ratio
+                      ? 'border-primary bg-primary/5 font-semibold text-primary dark:bg-primary/10'
+                      : 'border-neutral-200 text-neutral-700 hover:border-neutral-300 dark:border-neutral-800 dark:text-neutral-300'
+                  }`}
+                >
+                  <span className="text-xs font-semibold">{item.label}</span>
+                  <span className="block text-[10px] text-neutral-500">{item.desc}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-neutral-800 dark:text-neutral-200">
+              Resolution (Affects API Cost)
+            </label>
+            <div className="mt-2 grid grid-cols-3 gap-3">
+              {[
+                { id: '360p' as const, label: '360p Draft', desc: 'Lowest cost (~65% cheaper)' },
+                { id: '720p' as const, label: '720p HD', desc: 'Standard quality & cost' },
+                { id: '1080p' as const, label: '1080p Full HD', desc: 'Upscaled (~50% higher cost)' },
+              ].map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setResolution(item.id)}
+                  className={`rounded-xl border p-3 text-left transition ${
+                    resolution === item.id
                       ? 'border-primary bg-primary/5 font-semibold text-primary dark:bg-primary/10'
                       : 'border-neutral-200 text-neutral-700 hover:border-neutral-300 dark:border-neutral-800 dark:text-neutral-300'
                   }`}

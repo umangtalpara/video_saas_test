@@ -54,6 +54,7 @@ export class ProjectsService {
       totalDurationSeconds: 0,
       scenesCount: 0,
       scriptApproved: false,
+      metadata: dto.resolution ? { resolution: dto.resolution } : {},
     };
 
     const created = await this.repository.create(projectData);
