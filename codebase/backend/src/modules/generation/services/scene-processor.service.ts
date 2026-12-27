@@ -11,7 +11,7 @@ import { VideoAssemblyService } from '../../media/services/video-assembly.servic
 import { AssetType } from '../../media/schemas/media-asset.schema';
 import { VideoSceneDocument, SceneStatus } from '../../projects/schemas/scene.schema';
 import { VideoProjectDocument, ProjectStatus } from '../../projects/schemas/project.schema';
-import { DecryptedCredentials } from '../adapters/interfaces/video-provider-adapter.interface';
+import { DecryptedCredentials, ProviderUsageMetadata } from '../adapters/interfaces/video-provider-adapter.interface';
 import { UsageService } from '../../usage/usage.service';
 import { UsageOperation, UsageStatus } from '../../usage/schemas/provider-usage.schema';
 
@@ -48,13 +48,15 @@ export class SceneProcessorService {
     credentials: DecryptedCredentials,
     jobId: string,
     maxWaitSec: number = 300,
-  ): Promise<string> {
+  ): Promise<{ videoUrl: string; usage?: ProviderUsageMetadata }> {
     const deadline = Date.now() + maxWaitSec * 1000;
-    let delayMs = 1500;
+    let delayMs = 2000;
 
     while (Date.now() < deadline) {
       const status = await adapter.getGenerationStatus(credentials, jobId);
-      if (status.status === 'succeeded' && status.videoUrl) return status.videoUrl;
+      if (status.status === 'succeeded' && status.videoUrl) {
+        return { videoUrl: status.videoUrl, usage: status.usage };
+      }
       if (status.status === 'failed') {
         throw new Error(status.errorMessage || status.errorCode || 'Remote generation failed');
       }
@@ -77,14 +79,13 @@ export class SceneProcessorService {
       const credentials = await this.getCredentials(project);
       const adapter = this.adapterRegistry.getAdapter(providerId);
 
+      const requestedResolution = typeof project.metadata?.['resolution'] === 'string' ? project.metadata['resolution'] : undefined;
       const accepted = await adapter.generateVideo(
         credentials,
         {
-          modelId: scene.modelId || project.modelId,
-          prompt: scene.visualPrompt,
-          negativePrompt: scene.negativePrompt,
-          aspectRatio: project.aspectRatio || '16:9',
-          durationSeconds: scene.plannedDurationSeconds || 5,
+          modelId: scene.modelId || project.modelId, prompt: scene.visualPrompt, negativePrompt: scene.negativePrompt,
+          aspectRatio: project.aspectRatio || '16:9', durationSeconds: scene.plannedDurationSeconds || 5,
+          ...(requestedResolution ? { resolution: requestedResolution } : {}),
         },
         `scene-${sceneId}-${Date.now()}`,
       );
@@ -94,14 +95,11 @@ export class SceneProcessorService {
         status: SceneStatus.GENERATING,
       });
 
-      const remoteVideoUrl =
+      const pollResult =
         accepted.status === 'succeeded' && accepted.videoUrl
-          ? accepted.videoUrl
-          : await this.pollUntilComplete(
-              adapter,
-              credentials,
-              accepted.providerJobId,
-            );
+          ? { videoUrl: accepted.videoUrl, usage: undefined }
+          : await this.pollUntilComplete(adapter, credentials, accepted.providerJobId);
+      const remoteVideoUrl = pollResult.videoUrl;
 
       const { buffer, contentType } = await this.safeDownloader.downloadVideoBuffer(remoteVideoUrl);
       const mediaInfo = this.mediaInspector.inspectVideoBufferWithFfprobe
@@ -133,13 +131,15 @@ export class SceneProcessorService {
       });
 
       if (this.usageService) {
+        const u = pollResult.usage;
         this.usageService.recordProviderCall({
-          userId, projectId, sceneId, providerId,
-          modelId: scene.modelId || project.modelId,
-          operation: UsageOperation.VIDEO_GENERATION,
-          status: UsageStatus.SUCCESS,
-          unitsConsumed: mediaInfo.durationSeconds,
-          durationSeconds: mediaInfo.durationSeconds,
+          userId, projectId, sceneId, providerId, modelId: u?.actualModel || scene.modelId || project.modelId,
+          operation: UsageOperation.VIDEO_GENERATION, status: UsageStatus.SUCCESS,
+          unitsConsumed: u?.totalTokens || mediaInfo.durationSeconds, durationSeconds: mediaInfo.durationSeconds,
+          resolution: mediaInfo.resolution || requestedResolution,
+          inputTokens: u?.inputTokens, outputTokens: u?.outputTokens, videoOutputTokens: u?.videoOutputTokens,
+          thoughtTokens: u?.thoughtTokens, cachedTokens: u?.cachedTokens,
+          metadata: { requestedModel: scene.modelId || project.modelId, actualModel: u?.actualModel || null },
         }).catch(() => {});
       }
 

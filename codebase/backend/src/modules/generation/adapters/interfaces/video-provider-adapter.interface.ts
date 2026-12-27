@@ -34,6 +34,17 @@ export interface ProviderGenerationAccepted {
 
 export type RemoteJobStatus = 'queued' | 'processing' | 'succeeded' | 'failed' | 'cancelled';
 
+export interface ProviderUsageMetadata {
+  inputTokens?: number;
+  outputTokens?: number;
+  videoOutputTokens?: number;
+  audioOutputTokens?: number;
+  thoughtTokens?: number;
+  cachedTokens?: number;
+  totalTokens?: number;
+  actualModel?: string;
+}
+
 export interface ProviderGenerationStatus {
   providerJobId: string;
   status: RemoteJobStatus;
@@ -43,6 +54,7 @@ export interface ProviderGenerationStatus {
   errorCode?: string;
   errorMessage?: string;
   completedAt?: Date;
+  usage?: ProviderUsageMetadata;
   rawResponse?: Record<string, unknown>;
 }
 

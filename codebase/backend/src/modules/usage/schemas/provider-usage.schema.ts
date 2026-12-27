@@ -54,6 +54,33 @@ export class ProviderUsage {
   @Prop({ default: 0.0 })
   costEstimatedUsd!: number;
 
+  @Prop({ default: 0.0 })
+  costInr!: number;
+
+  @Prop({ default: 0 })
+  inputTokens!: number;
+
+  @Prop({ default: 0 })
+  outputTokens!: number;
+
+  @Prop({ default: 0 })
+  videoOutputTokens!: number;
+
+  @Prop({ default: 0 })
+  thoughtTokens!: number;
+
+  @Prop({ default: 0 })
+  cachedTokens!: number;
+
+  @Prop({ type: String, default: null })
+  resolution?: string | null;
+
+  @Prop({ default: true })
+  isEstimated!: boolean;
+
+  @Prop({ default: false })
+  gstIncluded!: boolean;
+
   @Prop({ default: false })
   isPaid!: boolean;
 

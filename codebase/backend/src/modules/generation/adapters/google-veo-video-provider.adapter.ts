@@ -25,13 +25,41 @@ interface MediaPart {
   mime_type?: string;
 }
 
+interface InteractionUsage {
+  total_tokens?: number;
+  total_input_tokens?: number;
+  total_output_tokens?: number;
+  total_thought_tokens?: number;
+  total_cached_tokens?: number;
+  output_tokens_by_modality?: Array<{ modality?: string; tokens?: number }>;
+}
+
 interface InteractionResponse {
   id?: string;
+  model?: string;
   status?: string;
+  usage?: InteractionUsage;
   output_video?: MediaPart;
   outputs?: MediaPart[];
   steps?: Array<{ type?: string; content?: MediaPart[] }>;
   error?: { message?: string };
+}
+
+function extractUsage(data?: InteractionResponse) {
+  const u = data?.usage;
+  if (!u && !data?.model) return undefined;
+  const videoTokens = u?.output_tokens_by_modality?.find((m) => m.modality === 'video')?.tokens;
+  const audioTokens = u?.output_tokens_by_modality?.find((m) => m.modality === 'audio')?.tokens;
+  return {
+    inputTokens: u?.total_input_tokens ?? 0,
+    outputTokens: u?.total_output_tokens ?? 0,
+    videoOutputTokens: videoTokens ?? u?.total_output_tokens ?? 0,
+    audioOutputTokens: audioTokens ?? 0,
+    thoughtTokens: u?.total_thought_tokens ?? 0,
+    cachedTokens: u?.total_cached_tokens ?? 0,
+    totalTokens: u?.total_tokens ?? 0,
+    actualModel: data?.model,
+  };
 }
 
 function extractInteractionVideo(data?: InteractionResponse): MediaPart | undefined {
@@ -113,9 +141,16 @@ export class GoogleVeoVideoProviderAdapter implements VideoProviderAdapter {
 
     try {
       if (model.startsWith('gemini-omni')) {
+        const resFormat: Record<string, string> = {
+          aspect_ratio: request.aspectRatio === '16:9' ? '16:9' : '9:16',
+          duration: `${Math.min(Math.max(Math.round(request.durationSeconds || 5), 3), 15)}s`,
+        };
+        if (request.resolution) resFormat['resolution'] = request.resolution;
         const res = await client.post<InteractionResponse>('/interactions', {
           model,
           input: request.prompt,
+          generation_config: { video_config: { task: 'text_to_video' } },
+          response_format: resFormat,
         });
         const id = res.data?.id;
         if (id) {
@@ -177,14 +212,15 @@ export class GoogleVeoVideoProviderAdapter implements VideoProviderAdapter {
           return { providerJobId, status: 'failed', errorMessage: res.data?.error?.message || 'Gemini Omni generation failed' };
         }
         const video = extractInteractionVideo(res.data);
+        const usage = extractUsage(res.data);
         if (video?.uri) {
-          return { providerJobId, status: 'succeeded', videoUrl: video.uri, completedAt: new Date() };
+          return { providerJobId, status: 'succeeded', videoUrl: video.uri, completedAt: new Date(), usage };
         }
         if (video?.data && this.s3StorageService) {
           const key = `providers/google-ai/${providerJobId.replace(/[^a-zA-Z0-9_-]/g, '-')}.mp4`;
           await this.s3StorageService.uploadBuffer(key, Buffer.from(video.data, 'base64'), video.mime_type || 'video/mp4');
           const signed = await this.s3StorageService.generatePresignedGetUrl(key, 3600);
-          return { providerJobId, status: 'succeeded', videoUrl: signed, completedAt: new Date() };
+          return { providerJobId, status: 'succeeded', videoUrl: signed, completedAt: new Date(), usage };
         }
         if (st === 'completed') {
           return { providerJobId, status: 'failed', errorMessage: 'Gemini Omni interaction completed without a video payload' };

@@ -8,6 +8,7 @@ import { ProviderUsageDocument, UsageOperation, UsageStatus } from './schemas/pr
 import { UserLimitsDocument } from './schemas/user-limits.schema';
 import { UpdateLimitsDto } from './dto/update-limits.dto';
 import { VideoProjectDocument } from '../projects/schemas/project.schema';
+import { calculateGeminiVideoCost, DEFAULT_USD_TO_INR } from './gemini-cost-calculator';
 
 function isPaidClassification(classification?: BillingClassification): boolean {
   return (
@@ -15,6 +16,13 @@ function isPaidClassification(classification?: BillingClassification): boolean {
     classification === BillingClassification.UNKNOWN ||
     classification === BillingClassification.USER_MANAGED
   );
+}
+
+export interface RecordProviderCallParams {
+  userId: string; projectId?: string; sceneId?: string; providerId: string; modelId: string;
+  operation: UsageOperation; status: UsageStatus; unitsConsumed: number; durationSeconds: number;
+  resolution?: string; inputTokens?: number; outputTokens?: number; videoOutputTokens?: number;
+  thoughtTokens?: number; cachedTokens?: number; errorMessage?: string; metadata?: Record<string, unknown>;
 }
 
 @Injectable()
@@ -54,39 +62,36 @@ export class UsageService {
     };
   }
 
-  public async recordProviderCall(params: {
-    userId: string;
-    projectId?: string;
-    sceneId?: string;
-    providerId: string;
-    modelId: string;
-    operation: UsageOperation;
-    status: UsageStatus;
-    unitsConsumed: number;
-    durationSeconds: number;
-    errorMessage?: string;
-    metadata?: Record<string, unknown>;
-  }): Promise<ProviderUsageDocument> {
-    const { costUsd, isPaid } = await this.resolveProviderPricing(
-      params.providerId,
-      params.modelId,
-      params.durationSeconds,
-    );
+  public async recordProviderCall(params: RecordProviderCallParams): Promise<ProviderUsageDocument> {
+    const { costUsd: fallbackUsd, isPaid } = await this.resolveProviderPricing(params.providerId, params.modelId, params.durationSeconds);
+    const fxRate = Number(process.env['USD_INR_RATE']) || DEFAULT_USD_TO_INR;
+    const isFailed = params.status === UsageStatus.FAILED;
+    const geminiCalc = params.providerId === 'google-ai' && !isFailed
+      ? calculateGeminiVideoCost({
+          modelId: params.modelId, durationSeconds: params.durationSeconds, resolution: params.resolution,
+          inputTokens: params.inputTokens, videoOutputTokens: params.videoOutputTokens,
+          thoughtTokens: params.thoughtTokens, cachedTokens: params.cachedTokens, usdToInrRate: fxRate, includeGst: true,
+        })
+      : null;
 
+    const finalCostUsd = isFailed ? 0 : (geminiCalc ? geminiCalc.totalUsd : fallbackUsd);
+    const finalCostInr = isFailed ? 0 : (geminiCalc ? geminiCalc.totalInr : Number((fallbackUsd * fxRate).toFixed(2)));
     return this.usageRepo.createUsage({
       userId: new Types.ObjectId(params.userId),
       projectId: params.projectId ? new Types.ObjectId(params.projectId) : null,
       sceneId: params.sceneId ? new Types.ObjectId(params.sceneId) : null,
-      providerId: params.providerId,
-      modelId: params.modelId,
-      operation: params.operation,
-      status: params.status,
-      unitsConsumed: params.unitsConsumed,
-      durationSeconds: params.durationSeconds,
-      costEstimatedUsd: costUsd,
-      isPaid,
-      errorMessage: params.errorMessage || null,
-      metadata: params.metadata || {},
+      providerId: params.providerId, modelId: params.modelId, operation: params.operation, status: params.status,
+      unitsConsumed: params.unitsConsumed, durationSeconds: params.durationSeconds,
+      costEstimatedUsd: finalCostUsd, costInr: finalCostInr,
+      inputTokens: params.inputTokens ?? 0, outputTokens: params.outputTokens ?? 0,
+      videoOutputTokens: params.videoOutputTokens ?? 0, thoughtTokens: params.thoughtTokens ?? 0, cachedTokens: params.cachedTokens ?? 0,
+      resolution: params.resolution ?? null, isEstimated: geminiCalc ? geminiCalc.isEstimated : true,
+      gstIncluded: geminiCalc ? geminiCalc.gstIncluded : false, isPaid, errorMessage: params.errorMessage || null,
+      metadata: {
+        ...(params.metadata || {}),
+        ...(isFailed ? { attemptedEstimateUsd: fallbackUsd } : {}),
+        ...(geminiCalc ? { subtotalUsd: geminiCalc.subtotalUsd, gstUsd: geminiCalc.gstUsd, usdToInrRate: geminiCalc.usdToInrRate } : {}),
+      },
     });
   }
 
